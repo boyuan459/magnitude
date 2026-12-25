@@ -22,7 +22,8 @@ export const refuse = (reason: string) => (progress: Progress): Progress => ({ .
 
 const Text = (description: string) => Schema.String.annotations({ description })
 const Value = Schema.Union(Schema.String, Schema.Number, Schema.Boolean)
-const Link = Schema.Tuple(Schema.String, Schema.Number).annotations({ description: "Another node's ID and the position of its output, counted from 0" })
+/** Named fields, as the engine takes no tool with a tuple in it. */
+const Link = Schema.Struct({ node: Text("Another node's ID"), output: Schema.Number.annotations({ description: "The position of its output, counted from 0" }) })
 const NodeEdit = Schema.Union(
   Schema.Struct({ do: Schema.Literal("add"), node: Text("A new ID"), type: Text("The kind of node"), inputs: Schema.Record({ key: Schema.String, value: Schema.Union(Value, Link) }) }),
   Schema.Struct({ do: Schema.Literal("remove"), node: Schema.String }),
@@ -31,7 +32,7 @@ const NodeEdit = Schema.Union(
 )
 const toEdit = (edit: typeof NodeEdit.Type): WorkflowEdit => {
   switch (edit.do) {
-    case "add": return { _tag: "AddNode", node: edit.node, classType: edit.type, inputs: edit.inputs }
+    case "add": return { _tag: "AddNode", node: edit.node, classType: edit.type, inputs: Object.fromEntries(Object.entries(edit.inputs).map(([input, value]) => [input, typeof value === "object" ? [value.node, value.output] : value])) }
     case "remove": return { _tag: "RemoveNode", node: edit.node }
     case "set": return { _tag: "SetInput", node: edit.node, input: edit.input, value: edit.value }
     case "connect": return { _tag: "Connect", from: edit.from, output: edit.output, to: edit.to, input: edit.input }

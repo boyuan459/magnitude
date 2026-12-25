@@ -5,13 +5,14 @@ import { join } from "node:path"
 import { FetchHttpClient } from "@effect/platform"
 import { BunContext } from "@effect/platform-bun"
 import { type AssistantModel, type WorkflowConversation, type WorkflowDraft, WorkflowId } from "@magnitudedev/acn-protocol"
-import { type Array as Arr, Deferred, Effect, Layer, Option, Ref, type Scope } from "effect"
+import { type Array as Arr, Deferred, Effect, JSONSchema, Layer, Option, Ref, type Scope } from "effect"
 import { catalog } from "../catalog"
 import { describeModels } from "../sizes"
 import { type ScriptedTurn, scriptedModel } from "../testing/scripted-model"
 import { testFiles, testNodes, textToImage } from "../testing/text-to-image"
 import { makeWorkflowStore } from "../workflow-store"
 import { makeImageAssistant } from "./conversation"
+import { makeAssistantToolkit, type Progress } from "./toolkit"
 
 let root: string
 beforeAll(() => { root = mkdtempSync(join(tmpdir(), "images-assistant-")) })
@@ -131,7 +132,7 @@ test("nodes are looked up, then added and connected in one change", () => run(Ef
   const { answer, asked, draft } = yield* setup({ turns: [
     calling("look_up_node", { search: "sharp" }), calling("look_up_node", { search: "ImageSharpen" }),
     calling("edit_nodes", { edits: [
-      { do: "add", node: "50", type: "ImageSharpen", inputs: { image: ["8", 0], sharpen_radius: 2, sigma: 1, alpha: 0.5 } },
+      { do: "add", node: "50", type: "ImageSharpen", inputs: { image: { node: "8", output: 0 }, sharpen_radius: 2, sigma: 1, alpha: 0.5 } },
       { do: "connect", from: "50", output: 0, to: "9", input: "images" },
     ] }), { text: "Done." }] })
   expect((yield* answer("sharpen by hand")).changes).toEqual(["Changed the workflow"])
@@ -193,4 +194,10 @@ test("without a model that can use tools it says so and keeps no message", () =>
   expect(yield* Effect.flip(plain.assistant.send(ID, "hi"))).toMatchObject({ reason: "ModelCannotUseTools" })
   expect((yield* plain.assistant.conversation(ID)).messages).toEqual([])
   expect(yield* Effect.flip((yield* setup({ turns: [{ text: "Hi." }] })).assistant.send(WorkflowId.make("nothing"), "hi"))).toMatchObject({ _tag: "WorkflowNotFound" })
+})))
+
+test("the engine accepts every tool: it knows no lists with a kind per place", () => run(Effect.gen(function* () {
+  const { workflows } = yield* setup({ turns: [{ text: "Hello." }] })
+  const toolkit = makeAssistantToolkit({ id: ID, workflows, nodes: Effect.succeed(testNodes), files: testFiles, progress: yield* Ref.make<Progress>({ changes: [], refusals: [] }) })
+  for (const name of toolkit.keys) expect(JSON.stringify(JSONSchema.make(toolkit.entries[name].tool.definition.inputSchema as never))).not.toContain('"items":[')
 })))
