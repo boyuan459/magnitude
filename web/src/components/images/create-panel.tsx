@@ -12,13 +12,14 @@ import { useAskAssistant } from "./assistant-window"
 import { ImportDialog } from "./import-dialog"
 import { downloadNotice, generateBlocker, runFailureNotice, runRefusedNotice } from "./messages"
 import { ModelListView } from "./model-list"
-import { PromptField, type SaveSetting, SettingFields } from "./setting-fields"
+import { isPicture, PictureFields } from "./picture-field"
+import { PromptField, type SaveSetting, SettingFields, type SmallSetting } from "./setting-fields"
 import { SizeDialog } from "./size-dialog"
 import { WorkflowMenuView } from "./workflow-menu"
 
 const isText = (setting: WorkflowSetting): setting is Extract<WorkflowSetting, { _tag: "Text" }> => setting._tag === "Text"
 
-export function CreatePanelView({ workflow, blocker, run, notice, menu, models, onHide, onSetting, onGenerate, onCancel, onFix }: {
+export function CreatePanelView({ workflow, blocker, run, notice, menu, models, pictures, onHide, onSetting, onGenerate, onCancel, onFix }: {
   workflow: WorkflowView
   /** Why Generate is off. */
   blocker: string | undefined
@@ -26,6 +27,8 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
   notice: NoticeContent | undefined
   menu: ReactNode
   models: ReactNode
+  /** The pictures the workflow starts from, if it takes any. */
+  pictures?: ReactNode
   onHide: () => void
   onSetting: SaveSetting
   onGenerate: () => void
@@ -45,8 +48,9 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
     </div>
     {menu}
     {models}
-    {prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} onSave={onSetting} />}
-    <SettingFields key={workflow.id} settings={workflow.draft.settings.filter(setting => setting !== prompt)} onSave={onSetting} />
+    {pictures}
+    {prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} placeholder={workflow.draft.settings.some(isPicture) ? "Describe the change…" : undefined} onSave={onSetting} />}
+    <SettingFields key={workflow.id} settings={workflow.draft.settings.filter((setting): setting is SmallSetting => setting !== prompt && !isPicture(setting))} onSave={onSetting} />
     {notice && notice.title !== dismissed && <div className="shrink-0 rounded-lg bg-white [@container_(max-height:27rem)]:absolute [@container_(max-height:27rem)]:inset-x-3.5 [@container_(max-height:27rem)]:bottom-14 [@container_(max-height:27rem)]:shadow-md dark:bg-slate-900">
       <ErrorNotice {...notice} actions={<>
         {onFix && <NoticeAction onClick={() => { setDismissed(notice.title); onFix() }}>Ask the assistant to fix it</NoticeAction>}
@@ -106,6 +110,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     saved.catch(() => {})
     return saved
   }
+  const saveSetting: SaveSetting = (setting, value) => save({ _tag: "SetSetting", setting, value })
+  const pictures = workflow.draft.settings.filter(isPicture)
   const generate = (whenChatting: WhenChatting) => {
     const last = saving.current
     saving.current = Promise.resolve()
@@ -133,7 +139,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={notice}
       menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })}
         onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
-      models={list(false)} onHide={onHide} onGenerate={() => generate("Ask")} onSetting={(setting, value) => save({ _tag: "SetSetting", setting, value })}
+      models={list(false)} pictures={pictures.length > 0 && <PictureFields settings={pictures} isLocal={!connected || connection.isLocal} onSave={saveSetting} />}
+      onHide={onHide} onGenerate={() => generate("Ask")} onSetting={saveSetting}
       onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }}
       onFix={notice?.fixable ? () => ask(`This workflow doesn’t work. Please fix it. ${notice.title}. ${notice.description ?? ""}`) : undefined} />
     <Dialog open={viewingAll} onOpenChange={setViewingAll}>

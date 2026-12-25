@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { type AssistantModel, latestResponse, type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, WorkflowId, WorkflowImportRefused, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
 import {
-  announceChanges, type AssistantChat, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageAssistant, type ImageRuns, type ImageStore, makeImageAssistant, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
+  announceChanges, type AssistantChat, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageAssistant, type ImageRuns, type ImageStore, makeImageAssistant, makeImageRuns, makeImageStore, makeModelFiles, makePictureStore, makeWorkflowStore, type ModelFiles, type PictureStore, readWorkflowFile, shippedNodes,
   withRecommendedSizes, type WorkflowStore,
 } from "@magnitudedev/image-generation"
 import { type Array as Arr, Context, Effect, Either, Layer, Option, Ref, Schedule, Schema, Stream } from "effect"
@@ -23,6 +23,7 @@ export class ImageStudio extends Context.Tag("@magnitudedev/acn/ImageStudio")<Im
   readonly workflows: WorkflowStore
   readonly runs: ImageRuns
   readonly images: ImageStore
+  readonly pictures: PictureStore
   readonly files: ModelFiles
   readonly modelFilesOf: (id: WorkflowId) => Effect.Effect<ReadonlyArray<ModelFile>, WorkflowNotFound | ImageStorageFailed>
   readonly models: Effect.Effect<ReadonlyArray<ImageModel>>
@@ -60,6 +61,7 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
     onChange: () => announce(Images.listWorkflows, Images.getWorkflow, Images.getModelFiles),
   })
   const images = yield* makeImageStore({ directory: join(directory, "saved"), onChange: announce(Images.listImages) })
+  const pictures = yield* makePictureStore({ directory: join(directory, "pictures") })
   const gate = yield* GpuGate
   const commands = yield* ModelCommands
   const instances = yield* IcnInstances
@@ -72,7 +74,7 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
   /** A ComfyUI on another computer has a graphics card of its own. */
   const sharesGpu = Effect.map(connection.state, state => state._tag === "Connected" && state.isLocal)
   const runs = yield* makeImageRuns({
-    directory, connection, workflows, images, files: catalogFiles,
+    directory, connection, workflows, images, pictures, files: catalogFiles,
     gpu: {
       chatIsBusy: Effect.if(sharesGpu, { onTrue: () => gate.chatIsBusy, onFalse: () => Effect.succeed(false) }),
       use: (stopChat, work) => Effect.if(sharesGpu, {
@@ -129,7 +131,7 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
     onChange: announce(Images.getAssistantConversation, Images.getAssistantModels),
   })
   yield* announceChanges(offerings.catalogChanges, announce(Images.getAssistantModels)).pipe(Effect.forkScoped)
-  return { workflows, runs, images, files, modelFilesOf, models, downloadedModels, assistant }
+  return { workflows, runs, images, pictures, files, modelFilesOf, models, downloadedModels, assistant }
 }))
 
 /** Makes edits the user asked for directly. */

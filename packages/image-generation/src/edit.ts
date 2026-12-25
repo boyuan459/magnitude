@@ -1,4 +1,4 @@
-import { type ApiGraph, GraphLink, type GraphNode, type InputRef, PixelSize, type WorkflowDraft, type WorkflowEdit, type WorkflowFile, type WorkflowSetting } from "@magnitudedev/acn-protocol"
+import { type ApiGraph, GraphLink, type GraphNode, type InputRef, PictureId, PixelSize, type WorkflowDraft, type WorkflowEdit, type WorkflowFile, type WorkflowSetting } from "@magnitudedev/acn-protocol"
 import { Either, Option, Schema } from "effect"
 import { fillGraph, inputSpecs, type KnownFiles, settingInputs } from "./check"
 import type { NodeDescriptions } from "./comfy-client"
@@ -25,7 +25,7 @@ const settingWith = (setting: WorkflowSetting, value: unknown): Option.Option<Wo
     case "Toggle": return as(Schema.Boolean, value => ({ ...setting, value }))
     case "Size": return as(PixelSize, value => ({ ...setting, value }))
     case "Seed": return as(Schema.NullOr(Schema.Number.pipe(Schema.int(), Schema.nonNegative())), value => ({ ...setting, value }))
-    case "Image": return as(Schema.NullOr(Schema.String), value => ({ ...setting, value }))
+    case "Image": return as(Schema.NullOr(PictureId), value => ({ ...setting, value }))
   }
 }
 

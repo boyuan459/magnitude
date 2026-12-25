@@ -76,6 +76,11 @@ export type PixelSize = typeof PixelSize.Type
 
 const settingBase = { id: Schema.String.pipe(Schema.minLength(1)), label: Schema.String.pipe(Schema.minLength(1)) }
 
+/** Names a picture the user chose for a workflow to start from, by its content and kind. */
+export const PictureId = Schema.String.pipe(Schema.pattern(/^[0-9a-f]{64}\.(png|jpg|webp)$/), Schema.brand("PictureId"))
+export type PictureId = typeof PictureId.Type
+export class PictureRefused extends Schema.TaggedError<PictureRefused>()("PictureRefused", { reason: Schema.Literal("NotAPicture", "TooLarge") }) {}
+
 /**
  * A control on the page and the node inputs it sets. The setting holds the value; the graph doesn't repeat it.
  */
@@ -90,8 +95,8 @@ export const WorkflowSetting = Schema.Union(
   Schema.TaggedStruct("Size", { ...settingBase, width: Schema.Array(InputRef), height: Schema.Array(InputRef), value: PixelSize }),
   /** Null picks a random seed for each run. */
   Schema.TaggedStruct("Seed", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.NullOr(Schema.Number.pipe(Schema.int(), Schema.nonNegative())) }),
-  /** An input picture's ID; null until one is chosen. */
-  Schema.TaggedStruct("Image", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.NullOr(Schema.String) }),
+  /** The picture the workflow starts from; null until one is chosen. */
+  Schema.TaggedStruct("Image", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.NullOr(PictureId) }),
 )
 export type WorkflowSetting = typeof WorkflowSetting.Type
 
@@ -255,6 +260,13 @@ export type ImagePage = typeof ImagePage.Type
 export const ImageContent = Schema.Struct({ mediaType: Schema.String, bytes: Schema.Uint8ArrayFromBase64 })
 export type ImageContent = typeof ImageContent.Type
 export class ImageNotFound extends Schema.TaggedError<ImageNotFound>()("ImageNotFound", { id: Schema.String }) {}
+
+/** Where a picture comes from: a file the user chose, or an image made earlier. */
+export const PictureSource = Schema.Union(
+  Schema.TaggedStruct("File", { bytes: Schema.Uint8ArrayFromBase64 }),
+  Schema.TaggedStruct("Image", { id: ImageId }),
+)
+export type PictureSource = typeof PictureSource.Type
 
 /** How a model size suits the graphics card ComfyUI uses. */
 export const ModelFit = Schema.Literal("Fits", "Tight", "TooLarge")

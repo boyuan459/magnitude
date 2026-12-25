@@ -51,10 +51,24 @@ describe("Create image", () => {
     expect(generateBlocker({ connected: true, workflow, files: [file({ _tag: "NotAvailable" })] })).toContain("z8.safetensors")
     expect(generateBlocker({ connected: true, workflow, files: undefined })).toBeDefined()
     expect(generateBlocker({ connected: true, workflow, files: [file(ready)] })).toBeUndefined()
+    const needsPicture: WorkflowView = { ...workflow, draft: { ...workflow.draft, settings: [{ _tag: "Image", id: "picture", label: "Picture", inputs: [], value: null }] } }
+    expect(generateBlocker({ connected: true, workflow: needsPicture, files: [] })).toBe("Choose a picture to generate")
     const html = panel({ blocker: "Connect ComfyUI to generate" })
     expect(button(html, "Generate")).toContain('disabled=""')
     expect(html).toContain("Connect ComfyUI to generate")
     expect(button(panel(), "Generate")).not.toContain('disabled=""')
+  })
+  it("asks for a change when the workflow starts from a picture", () => {
+    const picture: WorkflowView["draft"]["settings"][number] = { _tag: "Image", id: "picture", label: "Picture", inputs: [], value: null }
+    const html = renderToStaticMarkup(<CreatePanelView workflow={{ ...workflow, draft: { ...workflow.draft, settings: [picture, ...workflow.draft.settings] } }} blocker={undefined} run={Option.none()} notice={undefined} menu={null} models={null}
+      onHide={nothing} onSetting={() => Promise.resolve()} onGenerate={nothing} onCancel={nothing} />)
+    expect(html).toContain("Describe the change…")
+    expect(panel()).toContain("Describe the image…")
+  })
+  it("names a maker that also publishes its files once", () => {
+    const html = renderToStaticMarkup(<ModelListView files={[file(ready)]} models={[{ ...model, publisher: model.maker }]} isLocal onDownload={nothing} onCancel={nothing} onChooseSize={nothing} onViewAll={nothing} />)
+    expect(html).toContain("Alibaba Tongyi · Fast image model")
+    expect(html).not.toContain("Alibaba Tongyi · Alibaba Tongyi")
   })
   it("offers Cancel while an image is being made", () => {
     const html = panel({ run: run({ _tag: "Running", fraction: 0.45 }) })

@@ -31,6 +31,10 @@ const ListImages = query(Rpcs.listImages, (client) => client.images.listImages, 
 const GetImage = query(Rpcs.getImage, (client) => client.images.getImage, { staleTime: Infinity });
 const DeleteImage = mutation(Rpcs.deleteImage, (client) => client.images.deleteImage, { synchronize: () => QueryClient.invalidate(ListImages.match()) });
 
+const AddPicture = mutation(Rpcs.addPicture, (client) => client.images.addPicture);
+/** A picture is named by its content. */
+const GetPicture = query(Rpcs.getPicture, (client) => client.images.getPicture, { staleTime: Infinity });
+
 const ListImageModels = query(Rpcs.listImageModels, (client) => client.images.listImageModels, { staleTime: Infinity });
 const GetModelFiles = query(Rpcs.getModelFiles, (client) => client.images.getModelFiles, { staleTime: Infinity });
 const DownloadModelFile = mutation(Rpcs.downloadModelFile, (client) => client.images.downloadModelFile);
@@ -49,7 +53,7 @@ const SetAssistantModel = mutation(Rpcs.setAssistantModel, (client) => client.im
 export const Images = Group.make({
   GetComfyConnection, ConnectComfy, ResetComfyAddress, SetComfyModelsFolder,
   ListWorkflows, GetWorkflow, EditWorkflow, UndoWorkflow, ResetWorkflow, ImportWorkflow, RenameWorkflow, DeleteWorkflow,
-  StartImageRun, CancelImageRun, GetImageRun, ListImages, GetImage, DeleteImage,
+  StartImageRun, CancelImageRun, GetImageRun, ListImages, GetImage, DeleteImage, AddPicture, GetPicture,
   ListImageModels, GetModelFiles, DownloadModelFile, CancelModelFile, ListDownloadedImageModels, DeleteModelFile,
   GetAssistantConversation, SendAssistantMessage, StopAssistant, GetAssistantModels, SetAssistantModel,
 });

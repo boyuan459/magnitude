@@ -14,20 +14,20 @@ export const fitOf = (size: ModelSize, gpuBytes: number): ModelFit => {
   return share <= 0.9 ? "Fits" : share <= 1.1 ? "Tight" : "TooLarge"
 }
 
+/** The part of the graphics card a text encoder may fill; a better one adds little to an image. */
+const HELPER_SHARE = 0.46
+
 /**
- * The size to use for each of a workflow's models: the best that fits. ComfyUI can put one model aside before loading
- * the next, so the largest model decides, and no other gets a size larger than that one's. `gpuBytes` is 0 without a graphics card.
+ * The size to use for each model: the best that fits. ComfyUI can put one model aside before loading the next, so each
+ * is chosen on its own, and workflows that share a model share its file. `gpuBytes` is 0 without a graphics card.
  */
 export const recommendSizes = (models: ReadonlyArray<CatalogModel>, gpuBytes: Option.Option<number>): ReadonlyMap<string, string> => {
-  const [main, ...others] = [...models].sort((a, b) => b.sizes[0].bytes - a.sizes[0].bytes)
-  if (main === undefined) return new Map()
   const gpu = Option.getOrElse(gpuBytes, () => COMMON_GPU_BYTES)
-  const best = ({ sizes }: CatalogModel, limit: number): ModelSize => {
+  const best = ({ kind, sizes }: CatalogModel): ModelSize => {
     const ready = sizes.filter(({ loader }) => loader !== GGUF_LOADER).sort((a, b) => b.bytes - a.bytes)
-    return ready.find(size => size.bytes <= limit && fitOf(size, gpu) === "Fits") ?? ready.at(-1) ?? sizes[0]
+    return ready.find(size => kind === "diffusion_models" ? fitOf(size, gpu) === "Fits" : size.bytes <= gpu * HELPER_SHARE) ?? ready.at(-1) ?? sizes[0]
   }
-  const chosen = best(main, Infinity)
-  return new Map([[main.id, chosen.id], ...others.map(model => [model.id, best(model, chosen.bytes).id] as const)])
+  return new Map(models.map(model => [model.id, best(model).id]))
 }
 
 /** The recommended size for each listed model in a workflow. */

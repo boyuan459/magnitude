@@ -9,6 +9,7 @@ import { fillGraph, type KnownFiles } from "./check"
 import type { ComfyClient, RunOutcome } from "./comfy-client"
 import type { ComfyConnection } from "./connection"
 import type { ImageStore } from "./image-store"
+import type { PictureStore } from "./pictures"
 import { locateFiles } from "./model-files"
 import type { WorkflowStore } from "./workflow-store"
 
@@ -52,6 +53,7 @@ export const makeImageRuns = (options: {
   readonly connection: ComfyConnection
   readonly workflows: WorkflowStore
   readonly images: ImageStore
+  readonly pictures: PictureStore
   readonly files: KnownFiles
   readonly gpu: SharedGpu
   /** How long ComfyUI may stay silent before a run is given up. */
@@ -157,9 +159,13 @@ export const makeImageRuns = (options: {
       const draft = yield* options.workflows.getValid(id).pipe(Effect.catchTag("WorkflowEditRefused", ({ reasons }) => refuse({ _tag: "Invalid", reasons })))
       const { name } = yield* options.workflows.get(id)
       const files = yield* locateFiles(client, draft, options.files).pipe(Effect.mapError(() => refuse({ _tag: "NotConnected" })))
+      const chosen = draft.settings.flatMap(setting => setting._tag === "Image" ? [setting] : [])
+      const pictures = yield* Effect.forEach(chosen, ({ label, value }) => value === null
+        ? Effect.succeed({ label, picture: Option.none() })
+        : options.pictures.read(value).pipe(Effect.map(({ bytes }) => ({ id: value, bytes })), Effect.asSome, Effect.catchTag("ImageNotFound", () => Effect.succeedNone), Effect.map(picture => ({ label, picture }))))
       const missing = [
         ...[...files.values()].flatMap(({ filename, installed }) => Option.isNone(installed) ? [filename] : []),
-        ...draft.settings.flatMap(setting => setting._tag === "Image" && setting.value === null ? [setting.label] : []),
+        ...pictures.flatMap(({ label, picture }) => Option.isNone(picture) ? [label] : []),
       ]
       if (missing.length > 0) return yield* refuse({ _tag: "NotReady", missing })
       if (whenChatting === "Ask" && (yield* options.gpu.chatIsBusy)) return yield* refuse({ _tag: "ChatIsBusy" })
@@ -168,22 +174,26 @@ export const makeImageRuns = (options: {
       const pending: PendingRun = { id: ImageRunId.make(randomUUID()), workflow: { id, name }, draft, seed }
       const nameOf = (file: WorkflowFile, otherwise: string) => Option.getOrElse(files.get(file.id)?.installed ?? Option.none(), () => otherwise)
       const placed: WorkflowDraft = { ...draft, files: draft.files.map(file => file._tag === "LocalOnly" ? { ...file, filename: nameOf(file, file.filename) } : file) }
-      const graph = fillGraph(placed, (model, size) => Option.map(options.files(model, size), found => {
+      const graphWith = (images: Readonly<Record<string, string>>) => fillGraph(placed, (model, size) => Option.map(options.files(model, size), found => {
         const file = draft.files.find(file => file._tag === "Listed" && file.model === model && file.size === size)
         return { ...found, filename: file === undefined ? found.filename : nameOf(file, found.filename) }
-      }), { seed, images: {} })
+      }), { seed, images })
+      const uploaded = Effect.map(Effect.forEach(pictures.flatMap(({ picture }) => Option.toArray(picture)), ({ id, bytes }) => Effect.map(client.uploadImage(id, bytes), name => [id, name] as const)), Object.fromEntries<string>)
 
       // Remembered first, so a finished image is never lost to a restart in between.
       yield* remember(pending)
-      yield* begin(client, pending, options.gpu.use(whenChatting === "Stop", client.submit(pending.id, graph).pipe(
-        Effect.matchEffect({
-          onSuccess: () => follow(client, pending),
-          onFailure: error => error._tag === "ComfyRejected"
-            ? forget.pipe(Effect.zipRight(fail(pending, { _tag: "Rejected", reasons: Object.values(error.nodeErrors).flat().length > 0 ? Object.values(error.nodeErrors).flat() : [error.message] })))
-            // It may have arrived all the same.
-            : follow(client, pending),
-        }),
-      )))
+      yield* begin(client, pending, options.gpu.use(whenChatting === "Stop", uploaded.pipe(Effect.matchEffect({
+        onFailure: () => forget.pipe(Effect.zipRight(fail(pending, { _tag: "Failed", message: "The picture couldn’t be sent to ComfyUI." }))),
+        onSuccess: images => client.submit(pending.id, graphWith(images)).pipe(
+          Effect.matchEffect({
+            onSuccess: () => follow(client, pending),
+            onFailure: error => error._tag === "ComfyRejected"
+              ? forget.pipe(Effect.zipRight(fail(pending, { _tag: "Rejected", reasons: Object.values(error.nodeErrors).flat().length > 0 ? Object.values(error.nodeErrors).flat() : [error.message] })))
+              // It may have arrived all the same.
+              : follow(client, pending),
+          }),
+        ),
+      }))))
       return { id: pending.id, workflow: id, state: { _tag: "Waiting" } } satisfies ImageRun
     }).pipe(lock.withPermits(1)),
     cancel: (id) => Effect.gen(function* () {

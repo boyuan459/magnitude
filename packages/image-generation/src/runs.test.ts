@@ -4,10 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { FetchHttpClient } from "@effect/platform"
 import { BunContext } from "@effect/platform-bun"
-import { type ImageRun, isRunActive, WorkflowId, type WorkflowDraft } from "@magnitudedev/acn-protocol"
+import { type ImageRun, isRunActive, PictureId, WorkflowId, type WorkflowDraft } from "@magnitudedev/acn-protocol"
 import { Effect, Layer, Option, Schema, type Scope } from "effect"
 import { makeComfyConnection } from "./connection"
 import { makeImageStore } from "./image-store"
+import { makePictureStore } from "./pictures"
 import { makeImageRuns, type SharedGpu } from "./runs"
 import { type FakeComfy, startFakeComfy } from "./testing/fake-comfy"
 import { testFiles, testNodes, textToImage } from "./testing/text-to-image"
@@ -37,8 +38,9 @@ const setup = (fake: FakeComfy, path = directory(), draft: WorkflowDraft = textT
   yield* connection.connect(fake.address)
   const workflows = yield* makeWorkflowStore({ directory: join(path, "workflows"), defaults: Effect.succeed([{ id: ID, name: "Text to image", draft }]), nodes: Effect.succeed(testNodes), files: testFiles, onChange: () => Effect.void })
   const images = yield* makeImageStore({ directory: join(path, "saved"), onChange: Effect.void })
-  const runs = yield* makeImageRuns({ directory: path, connection, workflows, images, files: testFiles, gpu, giveUpAfter: "300 millis" })
-  return { path, connection, workflows, images, runs }
+  const pictures = yield* makePictureStore({ directory: join(path, "pictures") })
+  const runs = yield* makeImageRuns({ directory: path, connection, workflows, images, pictures, files: testFiles, gpu, giveUpAfter: "300 millis" })
+  return { path, connection, workflows, images, pictures, runs }
 })
 type Runs = Effect.Effect.Success<ReturnType<typeof setup>>["runs"]
 const settled = (runs: Runs) => Effect.gen(function* () {
@@ -225,4 +227,39 @@ test.each(["success", "failure", "cancel", "crash"])("the graphics card is left 
   yield* settled(runs)
   yield* Effect.sleep("20 millis")
   expect(log).toEqual(["use", "left"])
+})))
+
+const sharpenPicture: WorkflowDraft = {
+  graph: {
+    "1": { class_type: "LoadImage", inputs: {} },
+    "2": { class_type: "ImageSharpen", inputs: { image: ["1", 0], sharpen_radius: 1, sigma: 1, alpha: 0.5 } },
+    "9": { class_type: "SaveImage", inputs: { images: ["2", 0], filename_prefix: "Magnitude" } },
+  },
+  settings: [{ _tag: "Image", id: "picture", label: "Picture", inputs: [{ node: "1", input: "image" }], value: null }],
+  files: [],
+  output: "9",
+}
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7])
+
+test("a chosen picture is sent to ComfyUI's temporary folder and used by the run", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const { runs, workflows, pictures } = yield* setup(fake, directory(), sharpenPicture)
+  const id = yield* pictures.add(png)
+  yield* workflows.edit(ID, [{ _tag: "SetSetting", setting: "picture", value: id }], { author: "User", summary: "" })
+  yield* runs.start(ID, "Ask")
+  yield* submitted(fake)
+  const upload = fake.requests.find(({ path }) => path === "/upload/image")!.body as { image: File; type: string }
+  expect(upload.type).toBe("temp")
+  expect(new Uint8Array(yield* Effect.promise(() => upload.image.arrayBuffer()))).toEqual(png)
+  const sent = fake.requests.find(({ path }) => path === "/prompt")!.body as { prompt: Record<string, { inputs: Record<string, unknown> }> }
+  expect(sent.prompt["1"]!.inputs.image).toBe(`magnitude/${id} [temp]`)
+})))
+
+test("a run without its picture, or with one that is gone, is refused by name", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const { runs, workflows } = yield* setup(fake, directory(), sharpenPicture)
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "NotReady", missing: ["Picture"] } })
+  yield* workflows.edit(ID, [{ _tag: "SetSetting", setting: "picture", value: PictureId.make(`${"a".repeat(64)}.png`) }], { author: "User", summary: "" })
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "NotReady", missing: ["Picture"] } })
+  expect(yield* Effect.flip(workflows.edit(ID, [{ _tag: "SetSetting", setting: "picture", value: "../../etc/passwd" }], { author: "User", summary: "" }))).toMatchObject({ _tag: "WorkflowEditRefused" })
 })))

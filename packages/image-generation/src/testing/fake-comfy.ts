@@ -63,8 +63,8 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
           return Response.json({ prompt_id, number: 0, node_errors: {} })
         }
         if (path === "/upload/image") {
-          const { image, subfolder } = body as { image: File; subfolder: string }
-          return Response.json({ name: image.name, subfolder, type: "input" })
+          const { image, subfolder, type } = body as { image: File; subfolder: string; type: string }
+          return Response.json({ name: image.name, subfolder, type })
         }
         if (path === "/view") {
           const bytes = images.get(url.searchParams.get("filename") ?? "")

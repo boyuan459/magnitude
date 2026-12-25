@@ -50,3 +50,8 @@ test("a model's sizes say how they fit and whether an add-on is missing", () => 
   expect(sizes(false, Option.none())[0]!.fit).toEqual(Option.none())
   expect(sizes(false, Option.some(0))[0]!.fit).toEqual(Option.none())
 })
+
+test("workflows that share a model are given the same size of it", () => {
+  const sizeIn = (workflow: string, vram: number) => withRecommendedSizes(defaultWorkflows.find(({ id }) => id === workflow)!.draft, Option.some(vram * GiB)).files.flatMap(file => file._tag === "Listed" && file.model === "qwen3-4b" ? [file.size] : [])
+  for (const vram of [0, 6, 8, 12, 16, 24, 32]) expect(sizeIn("edit-image", vram)).toEqual(sizeIn("text-to-image", vram))
+})

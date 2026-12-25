@@ -1,18 +1,20 @@
+import { Option } from "effect"
 import { formatStorageSize } from "@magnitudedev/client-common"
-import type { AssistantRefused, DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
+import type { ImageNotFound, PictureRefused, AssistantRefused, DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
 import type { NoticeContent } from "../error-notice"
 
 /** Why an image can't be made now; nothing when it can. */
 export const generateBlocker = ({ connected, workflow, files }: {
   connected: boolean
-  workflow: Pick<WorkflowView, "problems">
+  workflow: Pick<WorkflowView, "problems" | "draft">
   files: ReadonlyArray<ModelFile> | undefined
 }): string | undefined => {
   if (!connected) return "Connect ComfyUI to generate"
   if (workflow.problems[0] !== undefined) return workflow.problems[0]
   if (files === undefined) return "Checking the models…"
   const needed = files.filter(({ state }) => state._tag !== "Ready")
-  if (needed.length === 0) return undefined
+  const picture = workflow.draft.settings.find(setting => setting._tag === "Image" && setting.value === null)
+  if (needed.length === 0) return picture && `Choose a ${picture.label.toLowerCase()} to generate`
   const absent = needed.find(({ state }) => state._tag === "NotAvailable")
   if (absent !== undefined) return `ComfyUI doesn’t have ${absent.filename}`
   if (needed.some(({ state }) => state._tag === "NeedsAddOn")) return "Install the add-on this model size needs, or choose another size"
@@ -63,6 +65,14 @@ export const downloadNotice = (reason: ModelFileRefused["reason"]): NoticeConten
     case "NotListed": return { title: "Magnitude doesn’t offer this model" }
   }
 }
+
+/** Why a picture can't be used; none when it isn't the picture's fault. */
+export const pictureNotice = (error: Option.Option<PictureRefused | ImageNotFound>): NoticeContent => Option.match(error, {
+  onNone: () => ({ title: "The picture wasn’t added", description: "Try again." }),
+  onSome: error => error._tag === "PictureRefused"
+    ? error.reason === "TooLarge" ? { title: "This picture is too large", description: "Choose one under 40 MB." } : { title: "This file can’t be used", description: "Choose a PNG, JPEG or WebP picture." }
+    : { title: "This image was deleted", description: "Choose another." },
+})
 
 export const importFaultNotice = (fault: WorkflowImportFault): NoticeContent => {
   switch (fault._tag) {

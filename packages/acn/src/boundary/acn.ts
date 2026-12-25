@@ -42,7 +42,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
     const owner = yield* AcnOwner;
     const huggingFace = yield* HuggingFaceAccount;
     const imageConnection = yield* ImageConnection;
-    const { workflows, runs: imageRuns, images, files: modelFiles, modelFilesOf, models: imageModels, downloadedModels, assistant } = yield* ImageStudio;
+    const { workflows, runs: imageRuns, images, pictures, files: modelFiles, modelFilesOf, models: imageModels, downloadedModels, assistant } = yield* ImageStudio;
     const ownerRequest = (name: string, request: Parameters<typeof requestOwner>[0]) => observeRpcDefects(name, requestOwner(request).pipe(Effect.provideService(AcnOwner, owner)));
     // Observe programming defects without changing the Cause. Expected domain
     // failures stay typed, defects stay defects, and interruption is preserved.
@@ -94,6 +94,9 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       ListImages: (page) => observeRpcDefects("ListImages", images.list(page)),
       GetImage: ({ id }) => observeRpcDefects("GetImage", images.read(id)),
       DeleteImage: ({ id }) => observeRpcDefects("DeleteImage", images.remove(id).pipe(Effect.as({}))),
+      AddPicture: ({ from }) => observeRpcDefects("AddPicture", (from._tag === "File" ? Effect.succeed(from.bytes) : Effect.map(images.read(from.id), ({ bytes }) => bytes)).pipe(
+        Effect.flatMap(pictures.add), Effect.map(id => ({ id })))),
+      GetPicture: ({ id }) => observeRpcDefects("GetPicture", pictures.read(id)),
       ListImageModels: () => observeRpcDefects("ListImageModels", imageModels),
       GetModelFiles: ({ id }) => observeRpcDefects("GetModelFiles", Effect.map(modelFilesOf(id), files => ({ files }))),
       DownloadModelFile: (ref) => observeRpcDefects("DownloadModelFile", modelFiles.download(ref).pipe(Effect.as({}))),

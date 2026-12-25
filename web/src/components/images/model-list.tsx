@@ -55,7 +55,7 @@ function ModelRow({ file, models, isLocal, ...actions }: { file: ModelFile; mode
       <div className="flex items-center gap-1.5 text-[13px]"><span className="truncate font-semibold">{model?.name ?? file.filename}</span>{model && <Tag>{model.tag}</Tag>}</div>
       <div className="truncate text-[10.5px] text-slate-500 dark:text-slate-400">{facts.join(" · ")}</div>
       {state._tag === "Failed" ? <div className="truncate text-[11px] text-red-700 dark:text-red-300">{downloadFailureText[state.reason]}</div>
-        : model && <div className="truncate text-[11px] text-slate-500 [@container_(max-height:27rem)]:hidden dark:text-slate-400" title={model.description}>{model.maker} · {model.publisher} · {model.description}</div>}
+        : model && <div className="truncate text-[11px] text-slate-500 [@container_(max-height:27rem)]:hidden dark:text-slate-400" title={model.description}>{[...new Set([model.maker, model.publisher, model.description])].join(" · ")}</div>}
     </div>
     {model && size && ref && (model.sizes.length === 1
       ? <span className="w-[72px] shrink-0 px-2 text-[11.5px] leading-tight">One size<br /><span className="text-slate-500 dark:text-slate-400">{formatStorageSize(size.bytes)}</span></span>

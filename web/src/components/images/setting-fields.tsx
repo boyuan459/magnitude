@@ -39,9 +39,9 @@ const useTypedText = (saved: string, save: (text: string) => Promise<unknown> | 
   }
 }
 
-export function PromptField({ setting, onSave }: { setting: Extract<WorkflowSetting, { _tag: "Text" }>; onSave: SaveSetting }) {
+export function PromptField({ setting, placeholder, onSave }: { setting: Extract<WorkflowSetting, { _tag: "Text" }>; placeholder?: string; onSave: SaveSetting }) {
   const text = useTypedText(setting.value, value => onSave(setting.id, value))
-  return <textarea aria-label={setting.label} placeholder="Describe the image…" value={text.value} onChange={event => text.change(event.target.value)} onBlur={text.leave}
+  return <textarea aria-label={setting.label} placeholder={placeholder ?? "Describe the image…"} value={text.value} onChange={event => text.change(event.target.value)} onBlur={text.leave}
     className="max-h-44 min-h-10 flex-1 basis-0 resize-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[13px] leading-5 text-slate-900 outline-none placeholder:text-slate-500 focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
 }
 
@@ -61,7 +61,10 @@ function Choice<T>({ label, value, options, textOf, onChange }: { label: string;
   </Select>
 }
 
-function SettingControl({ setting, onSave }: { setting: WorkflowSetting; onSave: SaveSetting }) {
+/** Pictures have a field of their own, larger than these. */
+export type SmallSetting = Exclude<WorkflowSetting, { _tag: "Image" }>
+
+function SettingControl({ setting, onSave }: { setting: SmallSetting; onSave: SaveSetting }) {
   const save = (value: unknown) => { void onSave(setting.id, value).catch(() => {}) }
   switch (setting._tag) {
     case "Text": return <PromptField setting={setting} onSave={onSave} />
@@ -75,18 +78,16 @@ function SettingControl({ setting, onSave }: { setting: WorkflowSetting; onSave:
         ? <Choice label={setting.label} value={String(setting.value)} options={Array.from({ length: count }, (_, index) => setting.min + index * setting.step)} textOf={String} onChange={save} />
         : <NumberField label={setting.label} value={setting.value} onSave={value => onSave(setting.id, value)} />
     }
-    // Choosing a picture comes with the edit workflow.
-    case "Image": return null
   }
 }
 
-const Labelled = ({ setting, onSave }: { setting: WorkflowSetting; onSave: SaveSetting }) => <div className="flex min-w-0 flex-col gap-1">
+const Labelled = ({ setting, onSave }: { setting: SmallSetting; onSave: SaveSetting }) => <div className="flex min-w-0 flex-col gap-1">
   <span className="truncate text-xs text-slate-500 dark:text-slate-400">{setting.label}</span>
   <SettingControl setting={setting} onSave={onSave} />
 </div>
 
 /** Every setting but the prompt. What doesn't fit opens in a window, so the page never scrolls. */
-export function SettingFields({ settings, onSave }: { settings: ReadonlyArray<WorkflowSetting>; onSave: SaveSetting }) {
+export function SettingFields({ settings, onSave }: { settings: ReadonlyArray<SmallSetting>; onSave: SaveSetting }) {
   const [open, setOpen] = useState(false)
   const shown = settings.slice(0, settings.length > SHOWN_SETTINGS ? SHOWN_SETTINGS - 1 : SHOWN_SETTINGS)
   return <div className="grid shrink-0 grid-cols-3 items-end gap-2">

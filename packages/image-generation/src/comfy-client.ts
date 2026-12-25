@@ -70,8 +70,8 @@ const SocketMessage = Schema.parseJson(Schema.Union(
 
 const QueueState = Schema.Struct({ queue_running: Schema.Array(Schema.Array(Schema.Unknown)), queue_pending: Schema.Array(Schema.Array(Schema.Unknown)) })
 
-/** The folder inside ComfyUI's `input` folder that holds the pictures Magnitude sends. */
-const INPUT_FOLDER = "magnitude"
+/** The folder inside ComfyUI's temporary folder that holds the pictures Magnitude sends. */
+const PICTURE_FOLDER = "magnitude"
 
 export interface ComfyClient {
   readonly address: string
@@ -88,7 +88,7 @@ export interface ComfyClient {
   /** None while the run is waiting or running, and for a run this ComfyUI doesn't know. */
   readonly history: (promptId: string) => Effect.Effect<Option.Option<RunOutcome>, ComfyError>
   readonly view: (file: ComfyFile) => Effect.Effect<Uint8Array, ComfyError>
-  /** The name a graph uses for the uploaded picture. */
+  /** Puts a picture in ComfyUI's temporary folder, which ComfyUI empties when it starts, and gives the name a graph uses for it. */
   readonly uploadImage: (name: string, bytes: Uint8Array) => Effect.Effect<string, ComfyError>
   readonly cancel: (promptId: string) => Effect.Effect<boolean, ComfyError>
   /** Every waiting or running job's ID, the user's own included. */
@@ -184,13 +184,13 @@ export const makeComfyClient = (
     uploadImage: (name, bytes) => {
       const form = new FormData()
       form.append("image", new File([new Uint8Array(bytes)], name))
-      form.append("type", "input")
-      form.append("subfolder", INPUT_FOLDER)
+      form.append("type", "temp")
+      form.append("subfolder", PICTURE_FOLDER)
       // Without `overwrite`, ComfyUI picks a free name itself when this one is taken.
       return call(
         HttpClientRequest.post(`${address}/upload/image`).pipe(HttpClientRequest.setBody(HttpBody.formData(form))),
         decoded(Schema.Struct({ name: Schema.String, subfolder: Schema.String })),
-      ).pipe(Effect.map(saved => `${saved.subfolder}/${saved.name}`))
+      ).pipe(Effect.map(saved => `${saved.subfolder}/${saved.name} [temp]`))
     },
     cancel: (promptId) => call(post(`/api/jobs/${encodeURIComponent(promptId)}/cancel`, {}), decoded(Schema.Struct({ cancelled: Schema.Boolean }))).pipe(
       Effect.map(({ cancelled }) => cancelled)),

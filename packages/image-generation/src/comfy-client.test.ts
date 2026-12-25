@@ -69,9 +69,9 @@ test("fetches an image's bytes", () => withFake({}, (client, fake) => Effect.gen
   expect(yield* client.view({ filename: "a b.png", subfolder: "", type: "output" })).toEqual(new Uint8Array([1, 2, 3]))
 })))
 
-test("uploads input images to their own folder without replacing one", () => withFake({}, (client, fake) => Effect.gen(function* () {
-  expect(yield* client.uploadImage("cat.png", new Uint8Array([7]))).toBe("magnitude/cat.png")
-  expect(fake.requests.at(-1)?.body).toMatchObject({ subfolder: "magnitude", type: "input" })
+test("uploads input images to the temporary folder, which ComfyUI empties itself", () => withFake({}, (client, fake) => Effect.gen(function* () {
+  expect(yield* client.uploadImage("cat.png", new Uint8Array([7]))).toBe("magnitude/cat.png [temp]")
+  expect(fake.requests.at(-1)?.body).toMatchObject({ subfolder: "magnitude", type: "temp" })
   expect(fake.requests.at(-1)?.body).not.toHaveProperty("overwrite")
 })))
 

@@ -21,6 +21,9 @@ import {
   ModelFile,
   ModelFileRefused,
   ModelSizeRef,
+  PictureId,
+  PictureRefused,
+  PictureSource,
   WorkflowEdit,
   WorkflowEditRefused,
   WorkflowId,
@@ -124,6 +127,10 @@ const GetImage = Rpc.make("GetImage", { payload: Schema.Struct({ id: ImageId }),
 /** Deletes Magnitude's copy; ComfyUI's stays. */
 const DeleteImage = Rpc.make("DeleteImage", { payload: Schema.Struct({ id: ImageId }), success: Schema.Struct({}), error: imageErrors }).pipe(atMostOnce)
 
+/** Keeps a picture for workflows to start from. The same picture always gets the same ID. */
+const AddPicture = Rpc.make("AddPicture", { payload: Schema.Struct({ from: PictureSource }), success: Schema.Struct({ id: PictureId }), error: Schema.Union(PictureRefused, ImageNotFound, ImageStorageFailed) }).pipe(replaySafe)
+const GetPicture = Rpc.make("GetPicture", { payload: Schema.Struct({ id: PictureId }), success: ImageContent, error: imageErrors }).pipe(replaySafe)
+
 /** Every model Magnitude offers for images. */
 const ListImageModels = Rpc.make("ListImageModels", { payload: Schema.Struct({}), success: Schema.Array(ImageModel) }).pipe(replaySafe)
 
@@ -174,6 +181,8 @@ export const Images = {
   listImages: ListImages,
   getImage: GetImage,
   deleteImage: DeleteImage,
+  addPicture: AddPicture,
+  getPicture: GetPicture,
   listImageModels: ListImageModels,
   getModelFiles: GetModelFiles,
   downloadModelFile: DownloadModelFile,
