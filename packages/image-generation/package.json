@@ -12,6 +12,8 @@
   "dependencies": {
     "@effect/platform": "^0.96.0",
     "@magnitudedev/acn-protocol": "workspace:*",
+    "@magnitudedev/ai": "workspace:*",
+    "@magnitudedev/harness": "workspace:*",
     "@magnitudedev/release": "workspace:*",
     "@magnitudedev/utils": "workspace:*",
     "effect": "^3.21.2"

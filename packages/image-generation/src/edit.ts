@@ -150,6 +150,8 @@ export const describeEdits = (draft: WorkflowDraft, edits: ReadonlyArray<Workflo
     case "SetSize": case "SetModel": return "Changed a model"
     case "AddStep": return `Added ${workflowSteps[first.step].label.toLowerCase()}`
     case "RemoveStep": return `Removed ${workflowSteps[first.step].label.toLowerCase()}`
+    case "AddSetting": return `Added the setting ${first.setting.label}`
+    case "RemoveSetting": return `Removed the setting ${draft.settings.find(({ id }) => id === first.setting)?.label ?? first.setting}`
     default: return "Changed the workflow"
   }
 }

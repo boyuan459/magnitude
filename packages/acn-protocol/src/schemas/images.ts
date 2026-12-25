@@ -339,3 +339,31 @@ export class ModelFileRefused extends Schema.TaggedError<ModelFileRefused>()("Mo
     Schema.TaggedStruct("CannotWrite", { path: Schema.String }),
   ),
 }) {}
+
+/** What was said about one workflow, in order. */
+export const WorkflowMessage = Schema.Union(
+  Schema.TaggedStruct("User", { text: Schema.String }),
+  Schema.TaggedStruct("Assistant", {
+    text: Schema.String,
+    /** The changes it made, in a few words each. */
+    changes: Schema.Array(Schema.String),
+    end: Schema.Union(Schema.TaggedStruct("Done", {}), Schema.TaggedStruct("Stopped", {}), Schema.TaggedStruct("Failed", { message: Schema.String })),
+  }),
+)
+export type WorkflowMessage = typeof WorkflowMessage.Type
+export const WorkflowConversation = Schema.Struct({
+  messages: Schema.Array(WorkflowMessage),
+  /** The answer so far, while there is one being written. */
+  answering: Schema.OptionFromNullOr(Schema.Struct({ text: Schema.String, changes: Schema.Array(Schema.String) })),
+})
+export type WorkflowConversation = typeof WorkflowConversation.Type
+
+/** An installed chat model. The assistant works through tools, so it needs one that can use them. */
+export const AssistantModel = Schema.Struct({ id: Schema.String, name: Schema.String, usesTools: Schema.Boolean })
+export type AssistantModel = typeof AssistantModel.Type
+export const AssistantModels = Schema.Struct({ current: Schema.OptionFromNullOr(AssistantModel), installed: Schema.Array(AssistantModel) })
+export type AssistantModels = typeof AssistantModels.Type
+
+export class AssistantRefused extends Schema.TaggedError<AssistantRefused>()("AssistantRefused", {
+  reason: Schema.Literal("NoModel", "ModelCannotUseTools", "AlreadyAnswering"),
+}) {}

@@ -1,7 +1,10 @@
 import { Rpc } from "@effect/rpc"
 import { Schema } from "effect"
 import {
+  AssistantModels,
+  AssistantRefused,
   WhenChatting,
+  WorkflowConversation,
   ComfyConnectionState,
   ComfyFolderUnusable,
   DownloadedModel,
@@ -140,6 +143,18 @@ const ListDownloadedImageModels = Rpc.make("ListDownloadedImageModels", { payloa
 /** Deletes a file Magnitude downloaded, if nobody changed it since. */
 const DeleteModelFile = Rpc.make("DeleteModelFile", { payload: ModelSizeRef, success: Schema.Struct({}), error: modelFileErrors }).pipe(atMostOnce)
 
+/** Asks the assistant to change a workflow; `GetAssistantConversation` reports how it goes. */
+const SendAssistantMessage = Rpc.make("SendAssistantMessage", {
+  payload: Schema.Struct({ id: WorkflowId, text: Schema.Trim.pipe(Schema.minLength(1), Schema.maxLength(20_000)) }),
+  success: Schema.Struct({}),
+  error: Schema.Union(AssistantRefused, WorkflowNotFound, ImageStorageFailed),
+}).pipe(atMostOnce)
+/** Ends the answer being written. Changes it already made stay. */
+const StopAssistant = Rpc.make("StopAssistant", { payload: workflow, success: Schema.Struct({}) }).pipe(replaySafe)
+const GetAssistantConversation = Rpc.make("GetAssistantConversation", { payload: workflow, success: WorkflowConversation, error: ImageStorageFailed }).pipe(replaySafe)
+const GetAssistantModels = Rpc.make("GetAssistantModels", { payload: Schema.Struct({}), success: AssistantModels }).pipe(replaySafe)
+const SetAssistantModel = Rpc.make("SetAssistantModel", { payload: Schema.Struct({ model: Schema.String }), success: Schema.Struct({}), error: ImageStorageFailed }).pipe(replaySafe)
+
 export const Images = {
   getComfyConnection: GetComfyConnection,
   connectComfy: ConnectComfy,
@@ -165,4 +180,9 @@ export const Images = {
   cancelModelFile: CancelModelFile,
   listDownloadedImageModels: ListDownloadedImageModels,
   deleteModelFile: DeleteModelFile,
+  sendAssistantMessage: SendAssistantMessage,
+  stopAssistant: StopAssistant,
+  getAssistantConversation: GetAssistantConversation,
+  getAssistantModels: GetAssistantModels,
+  setAssistantModel: SetAssistantModel,
 }

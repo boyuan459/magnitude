@@ -38,9 +38,18 @@ const CancelModelFile = mutation(Rpcs.cancelModelFile, (client) => client.images
 const ListDownloadedImageModels = query(Rpcs.listDownloadedImageModels, (client) => client.images.listDownloadedImageModels, { staleTime: Infinity });
 const DeleteModelFile = mutation(Rpcs.deleteModelFile, (client) => client.images.deleteModelFile, { synchronize: () => QueryClient.invalidate(ListDownloadedImageModels.match({})) });
 
+/** The answer being written is only in the service, so a page that comes back asks again. */
+const GetAssistantConversation = query(Rpcs.getAssistantConversation, (client) => client.images.getAssistantConversation);
+const SendAssistantMessage = mutation(Rpcs.sendAssistantMessage, (client) => client.images.sendAssistantMessage, { synchronize: () => QueryClient.invalidate(GetAssistantConversation.match()) });
+const StopAssistant = mutation(Rpcs.stopAssistant, (client) => client.images.stopAssistant, { synchronize: () => QueryClient.invalidate(GetAssistantConversation.match()) });
+/** Chatting changes which model was used last. */
+const GetAssistantModels = query(Rpcs.getAssistantModels, (client) => client.images.getAssistantModels);
+const SetAssistantModel = mutation(Rpcs.setAssistantModel, (client) => client.images.setAssistantModel, { synchronize: () => QueryClient.invalidate(GetAssistantModels.match({})) });
+
 export const Images = Group.make({
   GetComfyConnection, ConnectComfy, ResetComfyAddress, SetComfyModelsFolder,
   ListWorkflows, GetWorkflow, EditWorkflow, UndoWorkflow, ResetWorkflow, ImportWorkflow, RenameWorkflow, DeleteWorkflow,
   StartImageRun, CancelImageRun, GetImageRun, ListImages, GetImage, DeleteImage,
   ListImageModels, GetModelFiles, DownloadModelFile, CancelModelFile, ListDownloadedImageModels, DeleteModelFile,
+  GetAssistantConversation, SendAssistantMessage, StopAssistant, GetAssistantModels, SetAssistantModel,
 });

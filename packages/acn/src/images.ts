@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, WorkflowId, WorkflowImportRefused, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
+import { type AssistantModel, latestResponse, type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, WorkflowId, WorkflowImportRefused, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
 import {
-  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
+  announceChanges, type AssistantChat, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageAssistant, type ImageRuns, type ImageStore, makeImageAssistant, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
   withRecommendedSizes, type WorkflowStore,
 } from "@magnitudedev/image-generation"
 import { type Array as Arr, Context, Effect, Either, Layer, Option, Ref, Schedule, Schema, Stream } from "effect"
 import { IcnInstances } from "@magnitudedev/icn"
+import { IcnProvider } from "@magnitudedev/icn/provider"
+import { ProviderModelIdSchema, type ResponseStreamEvent } from "@magnitudedev/ai"
 import { AcnChanges } from "./changes"
+import { ChatService } from "./chat/service"
 import { GpuGate } from "./gpu-gate"
 import { ImageConnection, imagesDirectory } from "./image-connection"
+import { LocalProviderOfferings } from "./local-provider-offerings"
 import { ModelCommands } from "./model-commands"
 
 const sameFiles = Schema.equivalence(Schema.Array(ModelFile))
@@ -23,7 +27,24 @@ export class ImageStudio extends Context.Tag("@magnitudedev/acn/ImageStudio")<Im
   readonly modelFilesOf: (id: WorkflowId) => Effect.Effect<ReadonlyArray<ModelFile>, WorkflowNotFound | ImageStorageFailed>
   readonly models: Effect.Effect<ReadonlyArray<ImageModel>>
   readonly downloadedModels: Effect.Effect<ReadonlyArray<DownloadedModel>, ImageStorageFailed>
+  readonly assistant: ImageAssistant
 }>() {}
+
+/** How many of the latest chats are searched for an answer. */
+const RECENT_CHATS = 10
+
+/** The model of the latest chat that has an answer. */
+export const lastChatModel = (chats: Pick<ChatService, "list" | "watch">): Effect.Effect<Option.Option<string>> => chats.list(0, RECENT_CHATS).pipe(
+  Effect.flatMap(page => Stream.fromIterable(page.chats).pipe(
+    Stream.mapEffect(({ id }) => Stream.runHead(chats.watch(id)).pipe(
+      Effect.map(Option.flatMap(update => update._tag === "snapshot" ? Option.map(latestResponse(update.messages), ({ model }): string => model) : Option.none())),
+      // A chat deleted meanwhile, or one that can't be read, isn't the one looked for.
+      Effect.orElseSucceed(() => Option.none<string>()))),
+    Stream.filterMap(model => model),
+    Stream.runHead,
+  )),
+  Effect.orElseSucceed(() => Option.none()),
+)
 
 export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio, Effect.gen(function* () {
   const changes = yield* AcnChanges
@@ -89,7 +110,26 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
       usedBy: inUse.flatMap(Option.toArray).filter(({ draft }) => draft.files.some(file => file._tag === "Listed" && file.model === model.model && file.size === model.size)).map(({ name }) => name),
     }))
   })
-  return { workflows, runs, images, files, modelFilesOf, models, downloadedModels }
+
+  const offerings = yield* LocalProviderOfferings
+  const provider = yield* IcnProvider
+  const chat: AssistantChat = {
+    installed: Effect.map(offerings.catalog, entries => entries.filter(({ availability }) => availability._tag === "Available").map(({ providerModelId, displayName, variantLabel, capabilities }): AssistantModel =>
+      ({ id: providerModelId, name: [displayName, ...Option.toArray(variantLabel)].join(" "), usesTools: capabilities.tools }))),
+    lastUsed: lastChatModel(yield* ChatService),
+    bind: model => Effect.map(provider.bindModel(ProviderModelIdSchema.make(model)), bound => ({
+      stream: (prompt, tools, options) => Effect.map(bound.stream(prompt, tools, options), ({ events, ...result }) =>
+        // How far the model has loaded isn't part of its answer.
+        ({ ...result, events: Stream.filter(events, (event): event is ResponseStreamEvent => event._tag !== "preparation_update") })),
+    })),
+    turn: gate.chat,
+  }
+  const assistant = yield* makeImageAssistant({
+    directory, workflows, files: catalogFiles, models, chat, nodes: Effect.map(connection.nodes, Option.getOrElse(() => shippedNodes)),
+    onChange: announce(Images.getAssistantConversation, Images.getAssistantModels),
+  })
+  yield* announceChanges(offerings.catalogChanges, announce(Images.getAssistantModels)).pipe(Effect.forkScoped)
+  return { workflows, runs, images, files, modelFilesOf, models, downloadedModels, assistant }
 }))
 
 /** Makes edits the user asked for directly. */
