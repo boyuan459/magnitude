@@ -24,6 +24,7 @@ export * from "./harness-connections"
 export * from "./server-settings"
 export * from "./application-owner"
 export * from "./remote-access"
+export * from "./images"
 
 export * from "./identifier"
 export * from "./session-event"

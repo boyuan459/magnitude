@@ -405,6 +405,20 @@
         "vitest": "^3.2.4",
       },
     },
+    "packages/image-generation": {
+      "name": "@magnitudedev/image-generation",
+      "version": "0.0.1",
+      "dependencies": {
+        "@effect/platform": "^0.96.0",
+        "@magnitudedev/acn-protocol": "workspace:*",
+        "@magnitudedev/release": "workspace:*",
+        "effect": "^3.21.2",
+      },
+      "devDependencies": {
+        "@effect/platform-bun": "^0.90.0",
+        "@types/bun": "1.3.14",
+      },
+    },
     "packages/launcher": {
       "name": "@magnitudedev/cli",
       "version": "0.3.41",
@@ -1066,6 +1080,8 @@
     "@magnitudedev/icn": ["@magnitudedev/icn@workspace:packages/icn"],
 
     "@magnitudedev/icn-protocol": ["@magnitudedev/icn-protocol@workspace:packages/icn-protocol"],
+
+    "@magnitudedev/image-generation": ["@magnitudedev/image-generation@workspace:packages/image-generation"],
 
     "@magnitudedev/inference": ["@magnitudedev/inference@workspace:inference"],
 
