@@ -29,3 +29,40 @@ export class ComfyRejected extends Schema.TaggedError<ComfyRejected>()("ComfyRej
 }) {}
 export const ComfyError = Schema.Union(ComfyUnreachable, NotComfyUI, ComfyTimedOut, ComfyRejected)
 export type ComfyError = typeof ComfyError.Type
+
+export const DEFAULT_COMFY_ADDRESS = "http://127.0.0.1:8188"
+
+export class InvalidComfyAddress extends Schema.TaggedError<InvalidComfyAddress>()("InvalidComfyAddress", { address: Schema.String }) {}
+
+/** Why Magnitude isn't connected: nobody has connected yet, or what the last attempt found. */
+export const ComfyDisconnection = Schema.Literal("NeverConnected", "ComfyUnreachable", "NotComfyUI", "ComfyTimedOut")
+export type ComfyDisconnection = typeof ComfyDisconnection.Type
+
+export const ComfyGpu = Schema.Struct({ name: Schema.String, vramBytes: Schema.Number })
+export type ComfyGpu = typeof ComfyGpu.Type
+
+/** Where downloads go: suggested from what ComfyUI reports until the user confirms or changes it. */
+export const ComfyModelsFolder = Schema.Struct({ path: Schema.String, confirmed: Schema.Boolean })
+export type ComfyModelsFolder = typeof ComfyModelsFolder.Type
+
+export const ComfyConnectionState = Schema.Union(
+  Schema.TaggedStruct("NotConnected", { address: Schema.String, reason: ComfyDisconnection }),
+  Schema.TaggedStruct("Connected", {
+    address: Schema.String,
+    version: Schema.String,
+    gpu: Schema.OptionFromNullOr(ComfyGpu),
+    /** Whether ComfyUI runs on the computer running Magnitude, where Magnitude can reach its folders. */
+    isLocal: Schema.Boolean,
+    /** Whether the ComfyUI-GGUF add-on, which loads Q sizes, is installed. */
+    hasGguf: Schema.Boolean,
+    modelsFolder: Schema.OptionFromNullOr(ComfyModelsFolder),
+  }),
+)
+export type ComfyConnectionState = typeof ComfyConnectionState.Type
+
+export class ComfyFolderUnusable extends Schema.TaggedError<ComfyFolderUnusable>()("ComfyFolderUnusable", {
+  path: Schema.String,
+  reason: Schema.Literal("NotFound", "NotWritable"),
+}) {}
+/** Magnitude couldn't read or write its own saved image data. */
+export class ImageStorageFailed extends Schema.TaggedError<ImageStorageFailed>()("ImageStorageFailed", { message: Schema.String }) {}

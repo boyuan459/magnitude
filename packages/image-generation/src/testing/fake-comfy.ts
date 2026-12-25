@@ -20,7 +20,7 @@ export interface FakeComfyOptions {
 
 export const fakeStats = {
   system: { os: "linux", comfyui_version: "0.49.3" },
-  devices: [{ name: "cuda:0 NVIDIA GeForce RTX 4080 SUPER", type: "cuda", index: 0, vram_total: 16_700_000_000, vram_free: 15_000_000_000 }],
+  devices: [{ name: "cuda:0 NVIDIA GeForce RTX 4080 SUPER : cudaMallocAsync", type: "cuda", index: 0, vram_total: 16_700_000_000, vram_free: 15_000_000_000 }],
 }
 
 /** A small local ComfyUI: it answers the routes Magnitude uses and records every request. */

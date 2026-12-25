@@ -19,7 +19,7 @@ export const ApplicationRouter = Context.GenericTag<ApplicationRouter>("client/A
 
 const DEFAULT_PAGE: ApplicationPage = "chat"
 const isPage = Schema.is(ApplicationPage)
-const isMainPage = (page: ApplicationPage): page is MainPage => page === "chat" || page === "models" || page === "connections"
+const isMainPage = (page: ApplicationPage): page is MainPage => page === "chat" || page === "models" || page === "image" || page === "connections"
 
 export const pagePath = (page: ApplicationPage) => page === DEFAULT_PAGE ? "/" : `/${page}`
 export const pageFromPath = (path: string): Option.Option<ApplicationPage> => {

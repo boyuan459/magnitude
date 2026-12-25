@@ -1,5 +1,6 @@
 import { ChatPage } from "./components/chat"
 import { ErrorBoundary } from "./components/error-boundary"
+import { ImagePage } from "./components/images/image-page"
 import { ErrorNotice, NoticeAction } from "./components/error-notice"
 import { RestartNotice, reachableAt, restartReason } from "./components/restart-notice"
 import { SkeletonLine, ConnectionsSkeleton } from "./components/page-skeletons"
@@ -32,6 +33,7 @@ import {
   FolderOpenIcon,
   BookOpenIcon,
   type Icon,
+  ImageIcon,
 } from "@phosphor-icons/react"
 import { CopyCommand } from "./components/copy-command"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
@@ -741,6 +743,7 @@ export function App() {
       : service?._tag === "Failed" || service?._tag === "CleanupFailed" ? <MagnitudeCouldNotStart service={service} canRetry={observation.canRetry} onOpenStatus={() => navigate("settings")} />
       : service?._tag === "Starting" && service.retry ? <MagnitudeStartupRetrying retry={service.retry} onOpenStatus={() => navigate("settings")} />
       : main === "chat" ? <ChatPage observation={observation} />
+      : main === "image" ? <ImagePage />
       : main === "connections" ? <><h1 className={`${pageLayout.pageTitle} mb-6`}>Connections</h1><Connections serviceReady={service?._tag === "Ready"} selectedModel={Option.none()} /></>
       : <ModelsPage key={visit} observation={observation} occluded={onboarding} />}
     </AppShell>
@@ -821,9 +824,9 @@ export function AppShell({ page, navigate, platform, serviceState, footer, child
   // Only the navigation chrome changes across `md`; the page stays mounted, so resizing keeps its state.
   return <div className={narrow ? "relative flex h-screen flex-col bg-slate-50 font-sans text-slate-900 dark:bg-slate-925 dark:text-slate-200" : "relative flex h-screen bg-slate-50 font-sans text-slate-900 dark:bg-slate-925 dark:text-slate-200"}>
     {narrow ? <NarrowBar open={open} onOpen={() => setOpen(true)} /> : <DockedSidebar page={page} navigate={navigate} platform={platform} serviceState={serviceState} />}
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" inert={narrow && open}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col peer-aria-hidden/sidebar:[--bar-inset:3.5rem]" inert={narrow && open}>
       <main key={page} className="min-h-0 flex-1 overflow-y-auto">
-        <div data-page-content className={page === "chat" ? `mx-auto flex h-full w-full max-w-[min(100%,72rem)] flex-col px-4 pb-0 pt-5 md:px-10 ${platform === "win32" ? "md:pt-14" : "md:pt-9"}` : narrow ? "mx-auto w-full max-w-6xl px-4 pb-8 pt-5" : `mx-auto w-[calc(100vw-224px)] max-w-[min(100%,72rem)] px-10 pb-9 ${platform === "win32" ? "pt-14" : "pt-9"}`}>
+        <div data-page-content className={page === "image" ? `h-full w-full ${platform === "win32" || platform === "darwin" ? "pt-8" : ""}` : page === "chat" ? `mx-auto flex h-full w-full max-w-[min(100%,72rem)] flex-col px-4 pb-0 pt-5 md:px-10 ${platform === "win32" ? "md:pt-14" : "md:pt-9"}` : narrow ? "mx-auto w-full max-w-6xl px-4 pb-8 pt-5" : `mx-auto w-[calc(100vw-224px)] max-w-[min(100%,72rem)] px-10 pb-9 ${platform === "win32" ? "pt-14" : "pt-9"}`}>
           {children}
         </div>
       </main>
@@ -883,6 +886,7 @@ function Navigation({ page, navigate, onNavigate, serviceState }: { page: MainPa
   return <nav id="desktop-navigation" className="flex min-h-0 flex-1 flex-col">
     <div className="flex shrink-0 flex-col gap-2 px-4">
       <ModelsTab current={page === "models"} onClick={open?.("models")} />
+      <NavTab label="Image" icon={<ImageIcon className="size-4 shrink-0" />} current={page === "image"} onClick={open?.("image")} />
       <NavTab label="Connections" icon={<PlugIcon className="size-4 shrink-0" />} current={page === "connections"} onClick={open?.("connections")} />
       <ChatTab page={page} onClick={open?.("chat")} />
     </div>
@@ -931,7 +935,7 @@ function DockedSidebar({ page, navigate, platform, serviceState }: { page: MainP
         {collapsed && updatePending && <span data-update-dot aria-hidden="true" className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-blue-500 ring-2 ring-slate-50 dark:ring-slate-925" />}
       </button>
     </div>
-    <aside aria-hidden={collapsed} inert={collapsed} style={{ width: sidebarWidth }} className="shrink-0 overflow-hidden transition-[width] duration-250 ease-in-out motion-reduce:transition-none">
+    <aside aria-hidden={collapsed} inert={collapsed} style={{ width: sidebarWidth }} className="peer/sidebar shrink-0 overflow-hidden transition-[width] duration-250 ease-in-out motion-reduce:transition-none">
       <div className={`flex h-full w-56 flex-col border-r border-slate-200 pt-10 pb-3 transition-transform duration-250 ease-in-out motion-reduce:transition-none dark:border-slate-750 ${collapsed ? "-translate-x-full" : "translate-x-0"}`}>
       <div className="mb-8 mt-4 flex h-8 shrink-0 items-center gap-3 px-7 font-heading text-base font-semibold">
         <MagnitudeMark className="h-8 w-8 shrink-0" />Magnitude

@@ -22,6 +22,7 @@ export const buildApplicationMenu = (platform: NodeJS.Platform, actions: {
     { label: "Edit", submenu: [{ role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }] },
     { label: "View", submenu: [
       { label: "Models", click: () => actions.open("models") },
+      { label: "Image", click: () => actions.open("image") },
       { label: "Chat", click: () => actions.open("chat") },
       { label: "Connections", click: () => actions.open("connections") },
       { label: "Usage", click: () => actions.open("usage") },
