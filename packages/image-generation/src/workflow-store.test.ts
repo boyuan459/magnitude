@@ -19,7 +19,7 @@ const directory = () => { const path = join(root, String(count++)); mkdirSync(pa
 
 const ID = WorkflowId.make("text-to-image")
 const store = (path = directory(), draft: WorkflowDraft = textToImage, nodes: NodeDescriptions = testNodes) => makeWorkflowStore({
-  directory: path, defaults: [{ id: ID, name: "Text to image", draft }], nodes: Effect.succeed(nodes), files: testFiles, onChange: () => Effect.void,
+  directory: path, defaults: Effect.succeed([{ id: ID, name: "Text to image", draft }]), nodes: Effect.succeed(nodes), files: testFiles, onChange: () => Effect.void,
 })
 type Store = Effect.Effect.Success<ReturnType<typeof store>>
 const run = <A, E>(effect: Effect.Effect<A, E, BunContext.BunContext>) => Effect.runPromise(effect.pipe(Effect.provide(BunContext.layer)))

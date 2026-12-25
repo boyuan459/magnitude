@@ -25,8 +25,16 @@ const ListImages = query(Rpcs.listImages, (client) => client.images.listImages, 
 const GetImage = query(Rpcs.getImage, (client) => client.images.getImage, { staleTime: Infinity });
 const DeleteImage = mutation(Rpcs.deleteImage, (client) => client.images.deleteImage, { synchronize: () => QueryClient.invalidate(ListImages.match()) });
 
+const ListImageModels = query(Rpcs.listImageModels, (client) => client.images.listImageModels, { staleTime: Infinity });
+const WatchModelFiles = streamQuery(Rpcs.watchModelFiles, (client) => client.images.watchModelFiles, { reduce: (_, next) => next });
+const DownloadModelFile = mutation(Rpcs.downloadModelFile, (client) => client.images.downloadModelFile);
+const CancelModelFile = mutation(Rpcs.cancelModelFile, (client) => client.images.cancelModelFile);
+const ListDownloadedImageModels = query(Rpcs.listDownloadedImageModels, (client) => client.images.listDownloadedImageModels, { staleTime: Infinity });
+const DeleteModelFile = mutation(Rpcs.deleteModelFile, (client) => client.images.deleteModelFile, { synchronize: () => QueryClient.invalidate(ListDownloadedImageModels.match({})) });
+
 export const Images = Group.make({
   GetComfyConnection, ConnectComfy, ResetComfyAddress, SetComfyModelsFolder,
   ListWorkflows, GetWorkflow, EditWorkflow, UndoWorkflow, ResetWorkflow,
   StartImageRun, CancelImageRun, WatchImageRun, ListImages, GetImage, DeleteImage,
+  ListImageModels, WatchModelFiles, DownloadModelFile, CancelModelFile, ListDownloadedImageModels, DeleteModelFile,
 });

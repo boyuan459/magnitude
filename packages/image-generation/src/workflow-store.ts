@@ -69,7 +69,8 @@ export const describeProblem = (problem: WorkflowProblem): string => {
 /** The only code that writes workflows. */
 export const makeWorkflowStore = (options: {
   readonly directory: string
-  readonly defaults: ReadonlyArray<DefaultWorkflow>
+  /** May differ over time, with an app update or another graphics card. */
+  readonly defaults: Effect.Effect<ReadonlyArray<DefaultWorkflow>>
   readonly nodes: Effect.Effect<NodeDescriptions>
   readonly files: KnownFiles
   readonly onChange: (id: WorkflowId) => Effect.Effect<void>
@@ -85,7 +86,7 @@ export const makeWorkflowStore = (options: {
   const load = (id: WorkflowId): Effect.Effect<Loaded, WorkflowNotFound | ImageStorageFailed> => Effect.gen(function* () {
     const file = fileOf(id)
     const saved = (yield* fs.exists(file)) ? Option.some(yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decode(Schema.parseJson(Saved))))) : Option.none<Saved>()
-    const shipped = options.defaults.find(workflow => workflow.id === id)
+    const shipped = (yield* options.defaults).find(workflow => workflow.id === id)
     if (shipped !== undefined) {
       return { id, name: shipped.name, origin: "Default", base: shipped.draft, saved: Option.getOrElse(saved, () => ({ imported: null, current: null, changes: [] })) } satisfies Loaded
     }
@@ -122,8 +123,9 @@ export const makeWorkflowStore = (options: {
     list: Effect.gen(function* () {
       const names = (yield* fs.exists(options.directory)) ? yield* fs.readDirectory(options.directory) : []
       const ids = names.flatMap(name => name.endsWith(".json") ? Option.toArray(Schema.decodeUnknownOption(WorkflowId)(name.slice(0, -5))) : [])
-      const imported = ids.filter(id => !options.defaults.some(workflow => workflow.id === id)).sort()
-      const loaded = yield* Effect.forEach([...options.defaults.map(({ id }) => id), ...imported], id => load(id).pipe(
+      const defaults = yield* options.defaults
+      const imported = ids.filter(id => !defaults.some(workflow => workflow.id === id)).sort()
+      const loaded = yield* Effect.forEach([...defaults.map(({ id }) => id), ...imported], id => load(id).pipe(
         // One unreadable file must not hide the other workflows.
         Effect.tapError(error => Effect.logWarning(`Skipping workflow ${id}: ${error.message}`)), Effect.option))
       return loaded.flatMap(Option.toArray).map(summary)

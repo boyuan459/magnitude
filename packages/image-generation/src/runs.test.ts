@@ -34,7 +34,7 @@ const nodesWith = (files: { readonly unet?: string[]; readonly clip?: string[]; 
 const setup = (fake: FakeComfy, path = directory(), draft: WorkflowDraft = textToImage) => Effect.gen(function* () {
   const connection = yield* makeComfyConnection({ directory: path, onChange: Effect.void })
   yield* connection.connect(fake.address)
-  const workflows = yield* makeWorkflowStore({ directory: join(path, "workflows"), defaults: [{ id: ID, name: "Text to image", draft }], nodes: Effect.succeed(testNodes), files: testFiles, onChange: () => Effect.void })
+  const workflows = yield* makeWorkflowStore({ directory: join(path, "workflows"), defaults: Effect.succeed([{ id: ID, name: "Text to image", draft }]), nodes: Effect.succeed(testNodes), files: testFiles, onChange: () => Effect.void })
   const images = yield* makeImageStore({ directory: join(path, "saved"), onChange: Effect.void })
   const runs = yield* makeImageRuns({ directory: path, connection, workflows, images, files: testFiles, giveUpAfter: "300 millis" })
   return { path, connection, workflows, images, runs }

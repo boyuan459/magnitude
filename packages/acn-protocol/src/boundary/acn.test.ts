@@ -39,6 +39,7 @@ describe("ACN boundary lifecycle policy", () => {
       "WatchChat",
       "WatchHarnessConnections",
       "WatchImageRun",
+      "WatchModelFiles",
     ])
   })
 

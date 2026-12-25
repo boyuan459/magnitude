@@ -1,6 +1,9 @@
 import { Option } from "effect"
 import type { KnownFiles } from "./check"
 
+/** The loader the ComfyUI-GGUF add-on provides. */
+export const GGUF_LOADER = "UnetLoaderGGUF"
+
 /** The licenses Magnitude offers models under. Free to download isn't enough. */
 export type OpenLicense = "Apache 2.0" | "MIT" | "BSD 2-Clause" | "BSD 3-Clause" | "CC0"
 
@@ -37,7 +40,7 @@ export interface CatalogModel {
 }
 
 const zImage = { repository: "Comfy-Org/z_image_turbo", revision: "6fc90a3b1b653e935a0d175e260736de25b84df5", vramBytes: null } as const
-const zImageGguf = { repository: "unsloth/Z-Image-Turbo-GGUF", revision: "b40f712c569ecfff42f2307dcc43399ae1d71318", loader: "UnetLoaderGGUF", vramBytes: null } as const
+const zImageGguf = { repository: "unsloth/Z-Image-Turbo-GGUF", revision: "b40f712c569ecfff42f2307dcc43399ae1d71318", loader: GGUF_LOADER, vramBytes: null } as const
 
 /**
  * Every model Magnitude offers. Licenses were read by hand, the original model's included when the files are a
@@ -78,10 +81,12 @@ export const catalog: ReadonlyArray<CatalogModel> = [
 /** The name a file keeps on disk, as its publisher named it. */
 export const fileNameOf = ({ path }: ModelSize): string => path.slice(path.lastIndexOf("/") + 1)
 
-export const findSize = (model: string, size: string): Option.Option<{ readonly model: CatalogModel; readonly size: ModelSize }> => {
-  const found = catalog.find(({ id }) => id === model)
+export const findSize = (model: string, size: string, models: ReadonlyArray<CatalogModel> = catalog): Option.Option<{ readonly model: CatalogModel; readonly size: ModelSize }> => {
+  const found = models.find(({ id }) => id === model)
   const chosen = found?.sizes.find(({ id }) => id === size)
   return found === undefined || chosen === undefined ? Option.none() : Option.some({ model: found, size: chosen })
 }
 
-export const catalogFiles: KnownFiles = (model, size) => Option.map(findSize(model, size), ({ size }) => ({ filename: fileNameOf(size), loader: size.loader }))
+export const filesOf = (models: ReadonlyArray<CatalogModel>): KnownFiles => (model, size) =>
+  Option.map(findSize(model, size, models), ({ size }) => ({ filename: fileNameOf(size), loader: size.loader }))
+export const catalogFiles: KnownFiles = filesOf(catalog)

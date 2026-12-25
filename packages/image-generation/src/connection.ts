@@ -4,7 +4,7 @@ import {
   ComfyConnectionState,
   type ComfyError,
   ComfyFolderUnusable,
-  type ComfyGpu,
+  ComfyGpu,
   type ComfyModelsFolder,
   DEFAULT_COMFY_ADDRESS,
   ImageStorageFailed,
@@ -12,14 +12,14 @@ import {
 } from "@magnitudedev/acn-protocol"
 import { writeFileAtomic } from "@magnitudedev/utils/atomic-file"
 import { Effect, Either, Option, Ref, Schema } from "effect"
+import { GGUF_LOADER } from "./catalog"
 import { type ComfyClient, makeComfyClient, type ModelFolder, NodeDescriptions, type SystemStats } from "./comfy-client"
-
-/** The loader the ComfyUI-GGUF add-on provides. */
-const GGUF_LOADER = "UnetLoaderGGUF"
 
 const SavedConnection = Schema.Struct({
   address: Schema.String,
   modelsFolder: Schema.optionalWith(Schema.String, { as: "Option", exact: true }),
+  /** The graphics card found last time, so recommended sizes stay the same while ComfyUI is stopped. */
+  gpu: Schema.optionalWith(ComfyGpu, { as: "Option", exact: true }),
 })
 type SavedConnection = typeof SavedConnection.Type
 
@@ -67,6 +67,8 @@ export interface ComfyConnection {
   readonly refresh: Effect.Effect<void>
   readonly setModelsFolder: (path: string) => Effect.Effect<void, ComfyFolderUnusable | ImageStorageFailed>
   readonly modelsFolder: Effect.Effect<Option.Option<ComfyModelsFolder>>
+  /** The graphics card found at the last connection. */
+  readonly gpu: Effect.Effect<Option.Option<ComfyGpu>>
   /** The client while connected. */
   readonly client: Effect.Effect<Option.Option<ComfyClient>>
   /** The folders ComfyUI searches for each kind, while connected. */
@@ -139,6 +141,11 @@ export const makeComfyConnection = (options: {
     return result
   }).pipe(lock.withPermits(1))
 
+  const save = (value: Option.Option<SavedConnection>) => Option.match(value, {
+    onNone: () => fs.remove(connectionFile, { force: true }).pipe(Effect.mapError(error => new ImageStorageFailed({ message: error.message }))),
+    onSome: connection => write(connectionFile, SavedConnection, connection),
+  }).pipe(Effect.zipRight(Ref.set(saved, value)))
+
   const probe = (at: string): Effect.Effect<Status> => Effect.gen(function* () {
     const client = yield* makeComfyClient(at).pipe(Effect.provide(context))
     const stats = yield* client.systemStats
@@ -148,28 +155,27 @@ export const makeComfyConnection = (options: {
     const [described, found] = yield* Effect.all([client.objectInfo, client.modelFolders], { concurrency: 2 })
     yield* Ref.set(nodes, Option.some(described))
     yield* write(nodesFile, NodeDescriptions, described).pipe(Effect.catchAll(error => Effect.logWarning(error.message)))
-    return { _tag: "Up", client, version: stats.system.comfyui_version, gpu: gpuOf(stats), folders: Option.getOrElse(found, () => []) } satisfies Status
+    const gpu = gpuOf(stats)
+    yield* Effect.flatMap(Ref.get(saved), Option.match({ onNone: () => Effect.void, onSome: connection => save(Option.some({ ...connection, gpu })) })).pipe(
+      Effect.catchAll(error => Effect.logWarning(error.message)))
+    return { _tag: "Up", client, version: stats.system.comfyui_version, gpu, folders: Option.getOrElse(found, () => []) } satisfies Status
   }).pipe(Effect.catchAll((error: ComfyError) => Effect.succeed<Status>({
     _tag: "Down",
     reason: error._tag === "ComfyRejected" ? "NotComfyUI" : error._tag,
   })))
-
-  const save = (value: Option.Option<SavedConnection>) => Option.match(value, {
-    onNone: () => fs.remove(connectionFile, { force: true }).pipe(Effect.mapError(error => new ImageStorageFailed({ message: error.message }))),
-    onSome: connection => write(connectionFile, SavedConnection, connection),
-  }).pipe(Effect.zipRight(Ref.set(saved, value)))
 
   return {
     state,
     folders,
     modelsFolder,
     nodes: Ref.get(nodes),
+    gpu: Effect.map(Ref.get(saved), Option.flatMap(({ gpu }) => gpu)),
     client: Effect.map(Ref.get(status), current => current._tag === "Up" ? Option.some(current.client) : Option.none()),
     connect: (text) => Effect.flatMap(parseComfyAddress(text), at => announcing(Effect.gen(function* () {
       const previous = yield* Ref.get(saved)
       // A models folder belongs to the ComfyUI it was chosen for.
       const folder = Option.flatMap(previous, value => value.address === at ? value.modelsFolder : Option.none())
-      yield* save(Option.some({ address: at, modelsFolder: folder }))
+      yield* save(Option.some({ address: at, modelsFolder: folder, gpu: Option.none() }))
       // Connect always reads everything again, so it also picks up an add-on installed since.
       yield* Ref.set(status, { _tag: "Down", reason: "ComfyUnreachable" })
       yield* Ref.set(status, yield* probe(at))
@@ -184,7 +190,7 @@ export const makeComfyConnection = (options: {
       const info = yield* fs.stat(folder).pipe(Effect.option)
       if (Option.isNone(info) || info.value.type !== "Directory") return yield* new ComfyFolderUnusable({ path: folder, reason: "NotFound" })
       yield* fs.access(folder, { writable: true }).pipe(Effect.mapError(() => new ComfyFolderUnusable({ path: folder, reason: "NotWritable" })))
-      yield* save(Option.some({ address: yield* address, modelsFolder: Option.some(folder) }))
+      yield* save(Option.some({ address: yield* address, modelsFolder: Option.some(folder), gpu: Option.flatMap(yield* Ref.get(saved), ({ gpu }) => gpu) }))
     })),
   }
 })

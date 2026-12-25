@@ -5,10 +5,11 @@ import {
 } from "@magnitudedev/acn-protocol"
 import { writeFileAtomic } from "@magnitudedev/utils/atomic-file"
 import { Clock, Duration, Effect, Either, Fiber, Option, Ref, Schedule, Schema, Stream, SubscriptionRef, type Scope } from "effect"
-import { fillGraph, inputSpecs, type KnownFiles } from "./check"
+import { fillGraph, type KnownFiles } from "./check"
 import type { ComfyClient, RunOutcome } from "./comfy-client"
 import type { ComfyConnection } from "./connection"
 import type { ImageStore } from "./image-store"
+import { locateFiles } from "./model-files"
 import type { WorkflowStore } from "./workflow-store"
 
 /** A run ComfyUI has been or is about to be given, kept until its outcome is known. */
@@ -30,22 +31,6 @@ export interface ImageRuns {
   /** Settles a run left from before a restart of the service or of ComfyUI, if ComfyUI is connected. */
   readonly recover: Effect.Effect<void>
 }
-
-/** ComfyUI's name for a file it has, which may be in a subfolder; none when it has no such file. */
-const installedName = (choices: ReadonlyArray<unknown>, filename: string): Option.Option<string> => {
-  const names = choices.filter((name): name is string => typeof name === "string")
-  return Option.fromNullable(names.find(name => name === filename) ?? names.find(name => name.split(/[\\/]/).at(-1) === filename))
-}
-
-/** Where ComfyUI has each of a workflow's model files at this moment, by file ID. */
-export const locateFiles = (client: ComfyClient, draft: WorkflowDraft, known: KnownFiles): Effect.Effect<ReadonlyMap<string, { readonly filename: string; readonly installed: Option.Option<string> }>, ComfyError> =>
-  Effect.forEach(draft.files, (file: WorkflowFile) => Effect.gen(function* () {
-    const listed = file._tag === "Listed" ? known(file.model, file.size) : Option.none()
-    const filename = file._tag === "LocalOnly" ? file.filename : Option.match(listed, { onNone: () => file.model, onSome: ({ filename }) => filename })
-    const loader = Option.match(listed, { onNone: () => draft.graph[file.at.node]?.class_type ?? "", onSome: ({ loader }) => loader })
-    const choices = Option.flatMap(yield* client.nodeInfo(loader), node => Option.fromNullable(inputSpecs(node, {}).get(file.at.input)?.limits.options))
-    return [file.id, { filename, installed: Option.flatMap(choices, options => installedName(Array.isArray(options) ? options : [], filename)) }] as const
-  }), { concurrency: 4 }).pipe(Effect.map(entries => new Map(entries)))
 
 const failureOf = (outcome: Extract<RunOutcome, { _tag: "Failed" }>): RunFailure =>
   /OutOfMemory/i.test(outcome.exceptionType) || /out of memory/i.test(outcome.message)

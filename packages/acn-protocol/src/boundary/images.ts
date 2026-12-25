@@ -3,15 +3,20 @@ import { Schema } from "effect"
 import {
   ComfyConnectionState,
   ComfyFolderUnusable,
+  DownloadedModel,
   ImageContent,
   ImageId,
   ImageNotFound,
+  ImageModel,
   ImagePage,
   ImageRun,
   ImageRunId,
   ImageRunRefused,
   ImageStorageFailed,
   InvalidComfyAddress,
+  ModelFile,
+  ModelFileRefused,
+  ModelSizeRef,
   WorkflowEdit,
   WorkflowEditRefused,
   WorkflowId,
@@ -104,6 +109,26 @@ const GetImage = Rpc.make("GetImage", { payload: Schema.Struct({ id: ImageId }),
 /** Deletes Magnitude's copy; ComfyUI's stays. */
 const DeleteImage = Rpc.make("DeleteImage", { payload: Schema.Struct({ id: ImageId }), success: Schema.Struct({}), error: imageErrors }).pipe(atMostOnce)
 
+/** Every model Magnitude offers for images. */
+const ListImageModels = Rpc.make("ListImageModels", { payload: Schema.Struct({}), success: Schema.Array(ImageModel) }).pipe(replaySafe)
+
+/** A workflow's model files, now and whenever one changes. */
+const WatchModelFiles = Rpc.make("WatchModelFiles", {
+  payload: workflow,
+  success: Schema.Struct({ files: Schema.Array(ModelFile) }),
+  error: Schema.Union(WorkflowNotFound, ImageStorageFailed),
+  stream: true,
+})
+
+const modelFileErrors = Schema.Union(ModelFileRefused, ImageStorageFailed)
+/** Starts or continues a download; `WatchModelFiles` reports how it goes. */
+const DownloadModelFile = Rpc.make("DownloadModelFile", { payload: ModelSizeRef, success: Schema.Struct({}), error: modelFileErrors }).pipe(replaySafe)
+/** Stops a download, keeping what has arrived. */
+const CancelModelFile = Rpc.make("CancelModelFile", { payload: ModelSizeRef, success: Schema.Struct({}) }).pipe(replaySafe)
+const ListDownloadedImageModels = Rpc.make("ListDownloadedImageModels", { payload: Schema.Struct({}), success: Schema.Array(DownloadedModel), error: ImageStorageFailed }).pipe(replaySafe)
+/** Deletes a file Magnitude downloaded, if nobody changed it since. */
+const DeleteModelFile = Rpc.make("DeleteModelFile", { payload: ModelSizeRef, success: Schema.Struct({}), error: modelFileErrors }).pipe(atMostOnce)
+
 export const Images = {
   getComfyConnection: GetComfyConnection,
   connectComfy: ConnectComfy,
@@ -120,4 +145,10 @@ export const Images = {
   listImages: ListImages,
   getImage: GetImage,
   deleteImage: DeleteImage,
+  listImageModels: ListImageModels,
+  watchModelFiles: WatchModelFiles,
+  downloadModelFile: DownloadModelFile,
+  cancelModelFile: CancelModelFile,
+  listDownloadedImageModels: ListDownloadedImageModels,
+  deleteModelFile: DeleteModelFile,
 }

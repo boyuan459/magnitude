@@ -233,3 +233,87 @@ export type ImagePage = typeof ImagePage.Type
 export const ImageContent = Schema.Struct({ mediaType: Schema.String, bytes: Schema.Uint8ArrayFromBase64 })
 export type ImageContent = typeof ImageContent.Type
 export class ImageNotFound extends Schema.TaggedError<ImageNotFound>()("ImageNotFound", { id: Schema.String }) {}
+
+/** How a model size suits the graphics card ComfyUI uses. */
+export const ModelFit = Schema.Literal("Fits", "Tight", "TooLarge")
+export type ModelFit = typeof ModelFit.Type
+
+/** One size of one listed model. */
+export const ModelSizeRef = Schema.Struct({ model: Schema.String, size: Schema.String })
+export type ModelSizeRef = typeof ModelSizeRef.Type
+
+export const ImageModelSize = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  quality: Schema.String,
+  bytes: Schema.Number,
+  filename: Schema.String,
+  /** Its page at the publisher. */
+  page: Schema.String,
+  /** None before the graphics card is known, or without one. */
+  fit: Schema.OptionFromNullOr(ModelFit),
+  /** Whether ComfyUI must first get an add-on to load it. */
+  needsAddOn: Schema.Boolean,
+})
+export type ImageModelSize = typeof ImageModelSize.Type
+export const ImageModel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  tag: Schema.String,
+  /** Year and month. */
+  released: Schema.OptionFromNullOr(Schema.String),
+  license: Schema.String,
+  maker: Schema.String,
+  publisher: Schema.String,
+  description: Schema.String,
+  sizes: Schema.NonEmptyArray(ImageModelSize),
+})
+export type ImageModel = typeof ImageModel.Type
+
+export const DownloadFailure = Schema.Literal("Network", "Disk", "Corrupt")
+export type DownloadFailure = typeof DownloadFailure.Type
+
+export const ModelFileState = Schema.Union(
+  /** ComfyUI isn't connected, so nobody knows what it has. */
+  Schema.TaggedStruct("Unknown", {}),
+  /** ComfyUI has it. `differentVersion` when its length isn't the listed file's. */
+  Schema.TaggedStruct("Ready", { downloadedHere: Schema.Boolean, differentVersion: Schema.Boolean }),
+  /** `keptBytes` are left from a stopped download, which continues from there. */
+  Schema.TaggedStruct("Missing", { keptBytes: Schema.Number }),
+  Schema.TaggedStruct("Downloading", { receivedBytes: Schema.Number, totalBytes: Schema.Number }),
+  Schema.TaggedStruct("Failed", { reason: DownloadFailure }),
+  /** An imported workflow's own file that ComfyUI doesn't have and Magnitude doesn't offer. */
+  Schema.TaggedStruct("NotAvailable", {}),
+  Schema.TaggedStruct("NeedsAddOn", {}),
+)
+export type ModelFileState = typeof ModelFileState.Type
+
+/** One of a workflow's model files. */
+export const ModelFile = Schema.Struct({
+  /** Its ID in the workflow. */
+  id: Schema.String,
+  filename: Schema.String,
+  listed: Schema.OptionFromNullOr(Schema.Struct({ ...ModelSizeRef.fields, recommended: Schema.String })),
+  state: ModelFileState,
+})
+export type ModelFile = typeof ModelFile.Type
+
+/** A model file Magnitude downloaded. */
+export const DownloadedModel = Schema.Struct({ ...ModelSizeRef.fields, name: Schema.String, label: Schema.String, bytes: Schema.Number, path: Schema.String, usedBy: Schema.Array(Schema.String) })
+export type DownloadedModel = typeof DownloadedModel.Type
+
+export class ModelFileRefused extends Schema.TaggedError<ModelFileRefused>()("ModelFileRefused", {
+  reason: Schema.Union(
+    Schema.TaggedStruct("NotConnected", {}),
+    /** ComfyUI is on another computer, whose folders Magnitude can't reach. */
+    Schema.TaggedStruct("RemoteComfyUI", {}),
+    Schema.TaggedStruct("NoModelsFolder", {}),
+    /** ComfyUI doesn't look for models in the chosen folder. */
+    Schema.TaggedStruct("FolderNotSearched", { path: Schema.String }),
+    Schema.TaggedStruct("NotEnoughSpace", { neededBytes: Schema.Number, freeBytes: Schema.Number }),
+    Schema.TaggedStruct("NotListed", {}),
+    /** Magnitude didn't download it, or it has changed since. */
+    Schema.TaggedStruct("NotOurs", {}),
+    Schema.TaggedStruct("CannotWrite", { path: Schema.String }),
+  ),
+}) {}
