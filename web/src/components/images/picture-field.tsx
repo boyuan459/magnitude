@@ -86,7 +86,7 @@ function PicturePicker({ setting, isLocal, onSave, onClose }: { setting: Picture
 export function PictureFields({ settings, isLocal, onSave }: { settings: ReadonlyArray<PictureSetting>; isLocal: boolean; onSave: SaveSetting }) {
   const [open, setOpen] = useState<string | null>(null)
   const picking = settings.find(({ id }) => id === open)
-  return <div className="flex max-h-44 min-h-10 flex-1 basis-0 gap-2">
+  return <div className="flex max-h-44 min-h-10 min-w-0 flex-1 basis-0 gap-2">
     {settings.map(setting => <PictureFieldView key={setting.id} label={setting.label} chosen={setting.value !== null} preview={setting.value && <Preview id={setting.value} />} onOpen={() => setOpen(setting.id)} />)}
     {picking && <PicturePicker setting={picking} isLocal={isLocal} onSave={onSave} onClose={() => setOpen(null)} />}
   </div>

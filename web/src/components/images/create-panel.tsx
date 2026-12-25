@@ -38,6 +38,7 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
   onDismiss: () => void
 }) {
   const prompt = workflow.draft.settings.find(isText)
+  const promptField = prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} placeholder={workflow.draft.settings.some(isPicture) ? "Describe the change…" : undefined} onSave={onSetting} />
   const active = Option.filter(run, isRunActive)
   const percent = Option.flatMap(active, ({ state }) => state._tag === "Running" ? Option.some(Math.floor(state.fraction * 100)) : Option.none())
   return <section aria-label="Create image" className="relative flex min-h-0 min-w-0 flex-[3_1_0] flex-col gap-2 overflow-hidden px-3.5 py-3 [container-type:size]">
@@ -47,8 +48,10 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
     </div>
     {menu}
     {models}
-    {pictures}
-    {prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} placeholder={workflow.draft.settings.some(isPicture) ? "Describe the change…" : undefined} onSave={onSetting} />}
+    {pictures && prompt
+      // Side by side in a short window, where one above the other would push Generate out.
+      ? <div className="flex max-h-[22.5rem] min-h-10 flex-1 basis-0 flex-col gap-2 [@container_(max-height:36rem)]:max-h-44 [@container_(max-height:36rem)]:flex-row">{pictures}{promptField}</div>
+      : <>{pictures}{promptField}</>}
     <SettingFields key={workflow.id} settings={workflow.draft.settings.filter((setting): setting is SmallSetting => setting !== prompt && !isPicture(setting))} onSave={onSetting} />
     {notice && <div className="shrink-0 rounded-lg bg-white [@container_(max-height:27rem)]:absolute [@container_(max-height:27rem)]:inset-x-3.5 [@container_(max-height:27rem)]:bottom-14 [@container_(max-height:27rem)]:shadow-md dark:bg-slate-900">
       <ErrorNotice {...notice} actions={<>
