@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto"
 import { FileSystem, Path } from "@effect/platform"
 import {
-  type ComfyError, type ImageRun, ImageRunId, ImageRunRefused, ImageStorageFailed, isRunActive, type RunFailure, type RunState, WorkflowDraft, type WorkflowFile, WorkflowId, WorkflowNotFound,
+  type ComfyError, type ImageRun, ImageRunId, ImageRunRefused, ImageStorageFailed, isRunActive, type RunFailure, type RunState, type WhenChatting, WorkflowDraft, type WorkflowFile, WorkflowId, WorkflowNotFound,
 } from "@magnitudedev/acn-protocol"
 import { writeFileAtomic } from "@magnitudedev/utils/atomic-file"
 import { Clock, Duration, Effect, Either, Fiber, Option, Ref, Schedule, Schema, Stream, SubscriptionRef, type Scope } from "effect"
@@ -23,13 +23,23 @@ type PendingRun = typeof PendingRun.Type
 
 export interface ImageRuns {
   /** Sends the workflow to ComfyUI. Its progress is in `current`. */
-  readonly start: (workflow: WorkflowId) => Effect.Effect<ImageRun, ImageRunRefused | WorkflowNotFound | ImageStorageFailed>
+  readonly start: (workflow: WorkflowId, whenChatting: WhenChatting) => Effect.Effect<ImageRun, ImageRunRefused | WorkflowNotFound | ImageStorageFailed>
   readonly cancel: (run: ImageRunId) => Effect.Effect<void>
   /** The latest run since the service started. */
   readonly current: Effect.Effect<Option.Option<ImageRun>>
   readonly changes: Stream.Stream<Option.Option<ImageRun>>
   /** Settles a run left from before a restart of the service or of ComfyUI, if ComfyUI is connected. */
   readonly recover: Effect.Effect<void>
+}
+
+/** The graphics card, which ComfyUI may share with a chat model. */
+export interface SharedGpu {
+  /** Whether a chat model is loading or answering. */
+  readonly chatIsBusy: Effect.Effect<boolean>
+  /** Does the work once the card is free of chat models, and keeps it so meanwhile. */
+  readonly use: (stopChat: boolean, work: Effect.Effect<void>) => Effect.Effect<void>
+  /** For work ComfyUI has already: doesn't wait, but keeps new chats off the card meanwhile. */
+  readonly join: (work: Effect.Effect<void>) => Effect.Effect<void>
 }
 
 const failureOf = (outcome: Extract<RunOutcome, { _tag: "Failed" }>): RunFailure =>
@@ -43,6 +53,7 @@ export const makeImageRuns = (options: {
   readonly workflows: WorkflowStore
   readonly images: ImageStore
   readonly files: KnownFiles
+  readonly gpu: SharedGpu
   /** How long ComfyUI may stay silent before a run is given up. */
   readonly giveUpAfter?: Duration.DurationInput
 }): Effect.Effect<ImageRuns, never, FileSystem.FileSystem | Path.Path | Scope.Scope> => Effect.gen(function* () {
@@ -128,14 +139,14 @@ export const makeImageRuns = (options: {
   /** Follows the remembered run, if there is one; its image may be waiting in ComfyUI. */
   const resume = (client: ComfyClient) => Effect.flatMap(remembered, Option.match({
     onNone: () => Effect.succeed(false),
-    onSome: pending => begin(client, pending, follow(client, pending)).pipe(Effect.as(true)),
+    onSome: pending => begin(client, pending, options.gpu.join(follow(client, pending))).pipe(Effect.as(true)),
   }))
   const isActive = Effect.map(SubscriptionRef.get(state), Option.exists(isRunActive))
 
   return {
     current: SubscriptionRef.get(state),
     changes: state.changes,
-    start: (id) => Effect.gen(function* () {
+    start: (id, whenChatting) => Effect.gen(function* () {
       const refuse = (reason: ImageRunRefused["reason"]) => new ImageRunRefused({ reason })
       if (yield* isActive) return yield* refuse({ _tag: "AlreadyRunning" })
       const connected = yield* options.connection.client
@@ -151,6 +162,7 @@ export const makeImageRuns = (options: {
         ...draft.settings.flatMap(setting => setting._tag === "Image" && setting.value === null ? [setting.label] : []),
       ]
       if (missing.length > 0) return yield* refuse({ _tag: "NotReady", missing })
+      if (whenChatting === "Ask" && (yield* options.gpu.chatIsBusy)) return yield* refuse({ _tag: "ChatIsBusy" })
 
       const seed = draft.settings.flatMap(setting => setting._tag === "Seed" && setting.value !== null ? [setting.value] : [])[0] ?? randomInt(2 ** 47)
       const pending: PendingRun = { id: ImageRunId.make(randomUUID()), workflow: { id, name }, draft, seed }
@@ -163,7 +175,7 @@ export const makeImageRuns = (options: {
 
       // Remembered first, so a finished image is never lost to a restart in between.
       yield* remember(pending)
-      yield* begin(client, pending, client.submit(pending.id, graph).pipe(
+      yield* begin(client, pending, options.gpu.use(whenChatting === "Stop", client.submit(pending.id, graph).pipe(
         Effect.matchEffect({
           onSuccess: () => follow(client, pending),
           onFailure: error => error._tag === "ComfyRejected"
@@ -171,7 +183,7 @@ export const makeImageRuns = (options: {
             // It may have arrived all the same.
             : follow(client, pending),
         }),
-      ))
+      )))
       return { id: pending.id, workflow: id, state: { _tag: "Waiting" } } satisfies ImageRun
     }).pipe(lock.withPermits(1)),
     cancel: (id) => Effect.gen(function* () {

@@ -3,8 +3,9 @@ import { Cause, Option } from "effect"
 import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { ArrowLeftIcon } from "@phosphor-icons/react"
 import { useAgentClient } from "@magnitudedev/client-common"
-import { type ComfyConnectionState, type ImageRun, isRunActive, type WorkflowEdit, type WorkflowId, type WorkflowSetting, type WorkflowSummary, type WorkflowView } from "@magnitudedev/sdk"
+import { type ComfyConnectionState, type ImageRun, isRunActive, type WhenChatting, type WorkflowEdit, type WorkflowId, type WorkflowSetting, type WorkflowSummary, type WorkflowView } from "@magnitudedev/sdk"
 import { ErrorNotice, NoticeAction, type NoticeContent } from "../error-notice"
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui/alert-dialog"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
 import { ImportDialog } from "./import-dialog"
@@ -86,6 +87,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const models = Option.getOrElse(Result.value(useAtomValue(client.Images.ListImageModels({})).result), () => [])
   const run = Option.flatMap(Result.value(useAtomValue(client.Images.GetImageRun({})).result), ({ run }) => run)
   const [choosing, setChoosing] = useState<string | null>(null)
+  /** The refusal the user has answered, so the question closes at once. */
+  const [answered, setAnswered] = useState<unknown>(null)
   const [importing, setImporting] = useState(false)
   const [viewingAll, setViewingAll] = useState(false)
   // Generate waits for the last edit, so it never runs an older prompt.
@@ -96,19 +99,20 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     saved.catch(() => {})
     return saved
   }
-  const generate = () => {
+  const generate = (whenChatting: WhenChatting) => {
     const last = saving.current
     saving.current = Promise.resolve()
-    void last.then(() => start({ workflow: id }), () => {})
+    void last.then(() => start({ workflow: id, whenChatting }), () => {})
   }
 
   const editRefusal = [editing, undoing, resetting, renaming, removing].flatMap(result => Option.toArray(refusal(result)))[0]
   const startRefusal = Option.getOrUndefined(refusal(starting))
+  const chatIsBusy = startRefusal?._tag === "ImageRunRefused" && startRefusal.reason._tag === "ChatIsBusy"
   const downloadRefusal = Option.getOrUndefined(refusal(downloading))
   const notice: NoticeContent | undefined =
     editRefusal !== undefined ? { title: "The change wasn’t saved", description: editRefusal._tag === "WorkflowEditRefused" ? editRefusal.reasons.join(" ") : "Try again." }
     : downloadRefusal !== undefined ? downloadRefusal._tag === "ModelFileRefused" ? downloadNotice(downloadRefusal.reason) : { title: "The download didn’t start", description: "Try again." }
-    : startRefusal !== undefined ? startRefusal._tag === "ImageRunRefused" ? runRefusedNotice(startRefusal) : { title: "The image couldn’t be made", description: "Try again." }
+    : startRefusal !== undefined && !chatIsBusy ? startRefusal._tag === "ImageRunRefused" ? runRefusedNotice(startRefusal) : { title: "The image couldn’t be made", description: "Try again." }
     : Option.getOrUndefined(Option.flatMap(run, ({ state }) => state._tag === "Failed" ? Option.some(runFailureNotice(state.failure)) : Option.none()))
 
   const connected = connection._tag === "Connected"
@@ -121,7 +125,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={notice}
       menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })}
         onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
-      models={list(false)} onHide={onHide} onGenerate={generate} onSetting={(setting, value) => save({ _tag: "SetSetting", setting, value })}
+      models={list(false)} onHide={onHide} onGenerate={() => generate("Ask")} onSetting={(setting, value) => save({ _tag: "SetSetting", setting, value })}
       onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }} />
     <Dialog open={viewingAll} onOpenChange={setViewingAll}>
       <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-xl">
@@ -129,6 +133,19 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
         {list(true)}
       </DialogContent>
     </Dialog>
+    <AlertDialog open={chatIsBusy && answered !== startRefusal} onOpenChange={open => { if (!open) setAnswered(startRefusal) }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Your chat model is busy</AlertDialogTitle>
+          <AlertDialogDescription>It’s loading or answering, and shares the graphics card with ComfyUI. Your image can wait for it, or stop it now. Chats sent after this wait for the image.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="outline" onClick={() => { setAnswered(startRefusal); generate("Stop") }}>Stop it</AlertDialogAction>
+          <AlertDialogAction onClick={() => { setAnswered(startRefusal); generate("Wait") }}>Wait for it</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     {importing && <ImportDialog onClose={() => setImporting(false)} onImported={imported => { setImporting(false); onSelect(imported) }} />}
     {chosen && chosenRef && chosenModel && <SizeDialog model={chosenModel} chosen={chosenRef.size} recommended={chosenRef.recommended} gpu={connected ? connection.gpu : Option.none()} onClose={() => setChoosing(null)}
       onChoose={size => { setChoosing(null); if (size !== chosenRef.size) void save({ _tag: "SetSize", file: chosen.id, size }).catch(() => {}) }} />}

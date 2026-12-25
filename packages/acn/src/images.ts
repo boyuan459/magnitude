@@ -2,29 +2,15 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, WorkflowId, WorkflowImportRefused, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
 import {
-  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeComfyConnection, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
+  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
   withRecommendedSizes, type WorkflowStore,
 } from "@magnitudedev/image-generation"
-import { type Array as Arr, Context, Effect, Either, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { type Array as Arr, Context, Effect, Either, Layer, Option, Ref, Schedule, Schema, Stream } from "effect"
+import { IcnInstances } from "@magnitudedev/icn"
 import { AcnChanges } from "./changes"
-
-/** Where the service keeps its image generation data. */
-const imagesDirectory = (dataDir: string) => join(dataDir, "images")
-
-/** The service's connection to the user's ComfyUI. */
-export class ImageConnection extends Context.Tag("@magnitudedev/acn/ImageConnection")<ImageConnection, ComfyConnection>() {}
-
-export const makeImageConnectionLive = (dataDir: string) => Layer.scoped(ImageConnection, Effect.gen(function* () {
-  const changes = yield* AcnChanges
-  const connection = yield* makeComfyConnection({
-    directory: imagesDirectory(dataDir),
-    // What ComfyUI has decides whether a workflow can run.
-    onChange: Effect.all([Images.getComfyConnection, Images.getWorkflow, Images.listImageModels, Images.getModelFiles].map(({ _tag }) => changes.publish({ operation: _tag })), { discard: true }),
-  })
-  // ComfyUI starts and stops on its own, and has no way to tell Magnitude.
-  yield* connection.refresh.pipe(Effect.repeat(Schedule.spaced("10 seconds")), Effect.forkScoped)
-  return connection
-}))
+import { GpuGate } from "./gpu-gate"
+import { ImageConnection, imagesDirectory } from "./image-connection"
+import { ModelCommands } from "./model-commands"
 
 const sameFiles = Schema.equivalence(Schema.Array(ModelFile))
 
@@ -53,7 +39,28 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
     onChange: () => announce(Images.listWorkflows, Images.getWorkflow, Images.getModelFiles),
   })
   const images = yield* makeImageStore({ directory: join(directory, "saved"), onChange: announce(Images.listImages) })
-  const runs = yield* makeImageRuns({ directory, connection, workflows, images, files: catalogFiles })
+  const gate = yield* GpuGate
+  const commands = yield* ModelCommands
+  const instances = yield* IcnInstances
+  /** Takes the chat model off the graphics card, and waits until it has left. */
+  const stopChatModel = commands.stopActiveModel.pipe(
+    Effect.zipRight(instances.changes.pipe(Stream.filter(({ instances }) => !instances.some(({ lifecycle }) => ["Loading", "Ready", "Stopping"].includes(lifecycle._tag))), Stream.runHead)),
+    Effect.timeout("20 seconds"),
+    Effect.catchAll(error => Effect.logWarning(`Making an image beside the chat model, which didn’t stop: ${error.message}`)),
+  )
+  /** A ComfyUI on another computer has a graphics card of its own. */
+  const sharesGpu = Effect.map(connection.state, state => state._tag === "Connected" && state.isLocal)
+  const runs = yield* makeImageRuns({
+    directory, connection, workflows, images, files: catalogFiles,
+    gpu: {
+      chatIsBusy: Effect.if(sharesGpu, { onTrue: () => gate.chatIsBusy, onFalse: () => Effect.succeed(false) }),
+      use: (stopChat, work) => Effect.if(sharesGpu, {
+        onTrue: () => Effect.scoped(Effect.all([gate.image, stopChat ? stopChatModel : Effect.void], { concurrency: 2 }).pipe(Effect.zipRight(stopChatModel), Effect.zipRight(work))),
+        onFalse: () => work,
+      }),
+      join: work => Effect.if(sharesGpu, { onTrue: () => Effect.scoped(Effect.forkScoped(gate.image).pipe(Effect.zipRight(work))), onFalse: () => work }),
+    },
+  })
   // Picks up a run that outlived the service, or a ComfyUI that came back.
   yield* runs.recover.pipe(Effect.repeat(Schedule.spaced("5 seconds")), Effect.forkScoped)
   yield* announceChanges(runs.changes, announce(Images.getImageRun)).pipe(Effect.forkScoped)

@@ -16,6 +16,7 @@ import {
   type SlotId,
 } from "@magnitudedev/acn-protocol"
 import { IcnClient, IcnInstances } from "@magnitudedev/icn"
+import { GpuGate } from "./gpu-gate"
 import { LocalModels } from "./local-models"
 import { ModelSlotController } from "./model-slot-controller"
 import { icnCommandFailure, type IcnCommandError } from "./icn-command-failure"
@@ -47,12 +48,13 @@ export const modelCommandFailure = (operation: string, cause: IcnCommandError) =
 export const ModelCommandsLive: Layer.Layer<
   ModelCommands,
   never,
-  IcnClient | IcnInstances | ModelSlotController | CustomModelCommands | LocalModels
+  GpuGate | IcnClient | IcnInstances | ModelSlotController | CustomModelCommands | LocalModels
 > = Layer.scoped(ModelCommands, Effect.gen(function* () {
   const custom = yield* CustomModelCommands
   const localModels = yield* LocalModels
   const scope = yield* Effect.scope
   const client = yield* IcnClient
+  const gate = yield* GpuGate
   const instances = yield* IcnInstances
   const slots = yield* ModelSlotController
 
@@ -155,7 +157,7 @@ export const ModelCommandsLive: Layer.Layer<
       }
       const id = ++nextWarmDemandId
       const superseded = yield* Deferred.make<void>()
-      const fiber = yield* client.models.ensureModelInstance({ payload: { modelId } }).pipe(
+      const fiber = yield* Effect.scoped(Effect.zipRight(gate.chat, client.models.ensureModelInstance({ payload: { modelId } }))).pipe(
         Effect.ensuring(clearWarmDemand(id)),
         Effect.forkIn(scope),
       )

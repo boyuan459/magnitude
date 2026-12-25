@@ -19,7 +19,8 @@ import { ServerSettings } from "../server-settings";
 import { AcnHarnessConnections } from "../harness-connections";
 import { AcnOwner, requestOwner, watchApplicationOwner } from "../application-owner";
 import { HuggingFaceAccount } from "../hugging-face-account";
-import { editAsUser, importWorkflow, ImageConnection, ImageStudio } from "../images";
+import { ImageConnection } from "../image-connection";
+import { editAsUser, importWorkflow, ImageStudio } from "../images";
 
 /** Exhaustive server implementation of the composed ACN boundary. */
 export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
@@ -87,7 +88,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       ImportWorkflow: ({ name, text }) => observeRpcDefects("ImportWorkflow", importWorkflow(imageConnection, workflows, name, text)),
       RenameWorkflow: ({ id, name }) => observeRpcDefects("RenameWorkflow", workflows.rename(id, name)),
       DeleteWorkflow: ({ id }) => observeRpcDefects("DeleteWorkflow", workflows.remove(id).pipe(Effect.as({}))),
-      StartImageRun: ({ workflow }) => observeRpcDefects("StartImageRun", imageRuns.start(workflow)),
+      StartImageRun: ({ workflow, whenChatting }) => observeRpcDefects("StartImageRun", imageRuns.start(workflow, whenChatting)),
       CancelImageRun: ({ run }) => observeRpcDefects("CancelImageRun", imageRuns.cancel(run).pipe(Effect.as({}))),
       GetImageRun: () => observeRpcDefects("GetImageRun", Effect.map(imageRuns.current, run => ({ run }))),
       ListImages: (page) => observeRpcDefects("ListImages", images.list(page)),

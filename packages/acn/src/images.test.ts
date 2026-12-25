@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vitest"
 import { AcnRpcGroup, Images, RemoteAcnRpcGroup } from "@magnitudedev/acn-protocol"
 
 test("image controls are available on this computer and to signed-in browsers", () => {

@@ -64,6 +64,7 @@ import { ComposerAlert, composerError } from "./chat/composer-alert"
 import { ChatResponse } from "./chat/response"
 import { ChatRequestStatus } from "./chat/activity"
 import { ChatTitle } from "./chat/chat-title"
+import { WaitingForImage } from "./images/waiting-for-image"
 import { ModelPicker, type PickerModel } from "./chat/model-picker"
 import { chatModelsPending, useChatModels } from "./chat/served-models"
 import { ChatSkeleton, ChatTranscriptSkeleton, ModelPickerSkeleton } from "./chat/skeletons"
@@ -448,10 +449,12 @@ function ChatView({
           </div>
           <div className="mx-auto w-full max-w-[760px] shrink-0 pb-4 pt-3">
             {active && chat && (
-              <ChatRequestStatus
-                response={active}
-                live={liveResponse(chat, active)}
-              />
+              <WaitingForImage answering={Option.isSome(Option.flatMap(liveResponse(chat, active), ({ phase }) => phase))}>
+                <ChatRequestStatus
+                  response={active}
+                  live={liveResponse(chat, active)}
+                />
+              </WaitingForImage>
             )}
             {shownAlert && <ComposerAlert text={shownAlert} onDismiss={() => { setNotice(null); clearError() }} />}
             {Result.isSuccess(modelResult) && !models.length && (

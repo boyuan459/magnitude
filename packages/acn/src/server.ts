@@ -1,6 +1,8 @@
 import { BunSqliteDriverLayer } from "@magnitudedev/storage/sqlite/bun"
 import { ChatInferenceLive } from "./chat/inference"
-import { makeImageConnectionLive, makeImageStudioLive } from "./images"
+import { GpuGate, GpuGateLive, makeGatedFetch, makeSocketTurns, type GpuGateApi } from "./gpu-gate"
+import { makeImageConnectionLive } from "./image-connection"
+import { makeImageStudioLive } from "./images"
 import { ChatServiceLive } from "./chat/service"
 import { ChatModelDefaultsStoreLive } from "./chat/model-defaults"
 import {
@@ -323,8 +325,8 @@ const AcnServicesLayer = (dataDir: string) => {
     withChanges,
   )
   const withImageConnection = Layer.provideMerge(makeImageConnectionLive(dataDir), withHuggingFace)
-  const withImageStudio = Layer.provideMerge(makeImageStudioLive(dataDir), withImageConnection)
-  const localServices = addLocalInferenceServices(withImageStudio, dataDir)
+  const withGpuGate = Layer.provideMerge(GpuGateLive, withImageConnection)
+  const localServices = addLocalInferenceServices(withGpuGate, dataDir)
   const withSharedClient = Layer.provideMerge(SharedProviderClientLive, localServices)
   const withCatalog = Layer.provideMerge(ProviderModelCatalogLive, withSharedClient)
   const withUsage = Layer.provideMerge(Layer.merge(ServingUsageLive, InferenceActivityLive), withCatalog)
@@ -338,7 +340,8 @@ const AcnServicesLayer = (dataDir: string) => {
   const withCustomModelReconciliation = Layer.provideMerge(CustomModelReconcilerLive, withModelSlots)
   const withCustomModelCommands = Layer.provideMerge(CustomModelCommandsLive, withCustomModelReconciliation)
   const withModelCommands = Layer.provideMerge(ModelCommandsLive, withCustomModelCommands)
-  return Layer.provideMerge(CustomEndpointReconcilerLive, withModelCommands)
+  const withImageStudio = Layer.provideMerge(makeImageStudioLive(dataDir), withModelCommands)
+  return Layer.provideMerge(CustomEndpointReconcilerLive, withImageStudio)
 }
 
 const addLocalInferenceServices = <A, E, R>(
@@ -473,14 +476,16 @@ const makeCodexWebSocketProxy = (
   source: Request,
   icn: InferenceProxyTarget,
   usage: ServingUsage | undefined,
+  gate: GpuGateApi | undefined,
 ) => Effect.scoped(Effect.gen(function* () {
   const incoming = yield* request.upgrade
   type ClientEvent =
     | { readonly _tag: "Message"; readonly message: string | Uint8Array }
     | { readonly _tag: "Closed" }
   const messages = yield* Queue.unbounded<ClientEvent>()
+  const closed = yield* Deferred.make<void>()
   yield* incoming.runRaw((message) => Queue.offer(messages, { _tag: "Message", message })).pipe(
-    Effect.onExit(() => Queue.offer(messages, { _tag: "Closed" })),
+    Effect.onExit(() => Queue.offer(messages, { _tag: "Closed" }).pipe(Effect.zipRight(Deferred.succeed(closed, undefined)))),
     Effect.forkScoped,
   )
   const incomingWriter = yield* incoming.writer
@@ -491,6 +496,7 @@ const makeCodexWebSocketProxy = (
   let active: {
     readonly key: string
     readonly observer: ReturnType<typeof makeUsageWebSocket> | undefined
+    readonly turns: ReturnType<typeof makeSocketTurns> | undefined
     readonly scope: Scope.CloseableScope
     readonly writer: (
       chunk: Uint8Array | string | PlatformSocket.CloseEvent,
@@ -518,7 +524,10 @@ const makeCodexWebSocketProxy = (
       const writer = yield* outgoing.writer
       const observer = target.route === "local" && usage ? makeUsageWebSocket(usage) : undefined
       if (observer) yield* Scope.addFinalizer(outgoingScope, observer.close())
+      const turns = target.route === "local" && gate ? makeSocketTurns(gate) : undefined
+      if (turns) yield* Scope.addFinalizer(outgoingScope, turns.close)
       yield* outgoing.runRaw((message) => (observer?.received(message) ?? Effect.void).pipe(
+        Effect.zipRight(turns?.received(message) ?? Effect.void),
         Effect.zipRight(incomingWriter(message)),
       )).pipe(
         Effect.onExit((exit) => Exit.isInterrupted(exit)
@@ -529,8 +538,11 @@ const makeCodexWebSocketProxy = (
           )).pipe(Effect.ignore)),
         Effect.forkIn(outgoingScope),
       )
-      active = { key, scope: outgoingScope, writer, observer }
+      active = { key, scope: outgoingScope, writer, observer, turns }
     }
+    // A client that leaves while an image is being made gives up its place.
+    if (active.turns) yield* Effect.raceFirst(active.turns.sent(target.firstMessage), Deferred.await(closed))
+    if (yield* Deferred.isDone(closed)) break
     yield* (active.observer?.sent(target.firstMessage) ?? Effect.void)
     const sent = yield* active.writer(target.firstMessage).pipe(Effect.either)
     if (sent._tag === "Left") {
@@ -584,6 +596,7 @@ const makeInferenceProxy = (
   usage?: ServingUsage,
   activity?: InferenceActivityApi,
   lifecycle?: AcnServiceLifecycleApi,
+  gate?: GpuGateApi,
 ) => {
   const anthropicGateway = protocol === "claude-code"
     ? makeAnthropicGateway(icn, fetchTarget)
@@ -615,7 +628,7 @@ const makeInferenceProxy = (
       if (upgradeOrigin !== null && !isAllowedCorsOrigin(upgradeOrigin)) {
         return HttpServerResponse.empty({ status: 403 })
       }
-      const proxy = makeCodexWebSocketProxy(request, source, icn, usage)
+      const proxy = makeCodexWebSocketProxy(request, source, icn, usage, gate)
       if (activity === undefined) return yield* proxy
       return yield* Effect.scoped(Effect.gen(function* () {
         const admitted = yield* activity.tryHold
@@ -754,6 +767,7 @@ export const installAcnPublicRoutes = (
   fetchTarget: InferenceFetch = fetch,
   usage?: ServingUsage,
   activity?: InferenceActivityApi,
+  gate?: GpuGateApi,
 ) => Effect.gen(function* () {
   const network = remote.network
   yield* router.add("POST", "/rpc", Effect.gen(function* () {
@@ -781,7 +795,7 @@ export const installAcnPublicRoutes = (
       : HttpServerResponse.empty({ status: 409 })
   }))
   yield* router.prefixed("/inference/v1/proxies/codex").add(
-    "*", "/*", makeInferenceProxy(icn, "codex", network, fetchTarget, usage, activity, lifecycle),
+    "*", "/*", makeInferenceProxy(icn, "codex", network, fetchTarget, usage, activity, lifecycle, gate),
   )
   yield* router.prefixed("/inference/v1/proxies/hermes").add(
     "*", "/*", makeInferenceProxy(icn, "hermes", network, fetchTarget, undefined, activity, lifecycle),
@@ -1101,7 +1115,9 @@ export const launchAcnServer = (options: AcnServerOptions, owner: AcnOwnerContro
       const icn = Context.get(applicationContext, IcnProcess)
       const usage = Context.get(applicationContext, ServingUsage)
       const activity = Context.get(applicationContext, InferenceActivity)
-      yield* installAcnPublicRoutes(router, lifecycle, icn, remote, makeUsageFetch(icn.origin, usage), usage, activity)
+      const gate = Context.get(applicationContext, GpuGate)
+      // The gate is outermost, so usage times don’t include the wait for an image.
+      yield* installAcnPublicRoutes(router, lifecycle, icn, remote, makeGatedFetch(icn.origin, gate, makeUsageFetch(icn.origin, usage)), usage, activity, gate)
       const hardware = yield* Context.get(applicationContext, IcnHardware).get.pipe(
         Effect.map(({ state }) => Option.some(state)),
         Effect.catchAll(() => Effect.succeed(Option.none())),

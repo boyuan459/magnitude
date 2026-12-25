@@ -232,8 +232,13 @@ export class ImageRunRefused extends Schema.TaggedError<ImageRunRefused>()("Imag
     /** Model files or pictures the workflow still needs, by name. */
     Schema.TaggedStruct("NotReady", { missing: Schema.Array(Schema.String) }),
     Schema.TaggedStruct("Invalid", { reasons: Schema.Array(Schema.String) }),
+    /** A chat model is loading or answering, and the user hasn't said what should happen to it. */
+    Schema.TaggedStruct("ChatIsBusy", {}),
   ),
 }) {}
+/** What an image does while a chat model uses the graphics card. */
+export const WhenChatting = Schema.Literal("Ask", "Wait", "Stop")
+export type WhenChatting = typeof WhenChatting.Type
 
 export const GeneratedImage = Schema.Struct({
   id: ImageId,

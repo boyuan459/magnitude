@@ -8,7 +8,7 @@ import { type ImageRun, isRunActive, WorkflowId, type WorkflowDraft } from "@mag
 import { Effect, Layer, Option, Schema, type Scope } from "effect"
 import { makeComfyConnection } from "./connection"
 import { makeImageStore } from "./image-store"
-import { makeImageRuns } from "./runs"
+import { makeImageRuns, type SharedGpu } from "./runs"
 import { type FakeComfy, startFakeComfy } from "./testing/fake-comfy"
 import { testFiles, testNodes, textToImage } from "./testing/text-to-image"
 import { makeWorkflowStore } from "./workflow-store"
@@ -31,12 +31,13 @@ const nodesWith = (files: { readonly unet?: string[]; readonly clip?: string[]; 
   nodes.VAELoader!.input.required.vae_name = [files.vae ?? ["sub/ae.safetensors"]]
   return nodes
 }
-const setup = (fake: FakeComfy, path = directory(), draft: WorkflowDraft = textToImage) => Effect.gen(function* () {
+const ownGpu: SharedGpu = { chatIsBusy: Effect.succeed(false), use: (_, work) => work, join: work => work }
+const setup = (fake: FakeComfy, path = directory(), draft: WorkflowDraft = textToImage, gpu: SharedGpu = ownGpu) => Effect.gen(function* () {
   const connection = yield* makeComfyConnection({ directory: path, onChange: Effect.void })
   yield* connection.connect(fake.address)
   const workflows = yield* makeWorkflowStore({ directory: join(path, "workflows"), defaults: Effect.succeed([{ id: ID, name: "Text to image", draft }]), nodes: Effect.succeed(testNodes), files: testFiles, onChange: () => Effect.void })
   const images = yield* makeImageStore({ directory: join(path, "saved"), onChange: Effect.void })
-  const runs = yield* makeImageRuns({ directory: path, connection, workflows, images, files: testFiles, giveUpAfter: "300 millis" })
+  const runs = yield* makeImageRuns({ directory: path, connection, workflows, images, files: testFiles, gpu, giveUpAfter: "300 millis" })
   return { path, connection, workflows, images, runs }
 })
 type Runs = Effect.Effect.Success<ReturnType<typeof setup>>["runs"]
@@ -53,7 +54,7 @@ const picture = new Uint8Array([137, 80, 78, 71, 1, 2, 3])
 test("a finished run saves its images with the workflow, settings and seed that made them", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs, images } = yield* setup(fake)
-  const started = yield* runs.start(ID)
+  const started = yield* runs.start(ID, "Ask")
   const id = yield* submitted(fake)
   expect(id).toBe(started.id)
   fake.finish(id, { "a.png": picture, "b.png": picture })
@@ -73,7 +74,7 @@ test("a prompt reaches ComfyUI exactly as written", () => run(Effect.gen(functio
   const { runs, workflows } = yield* setup(fake)
   const text = `He said "hi"\n\ttab \\ back 🐈‍⬛ é ${"x".repeat(20_000)}`
   yield* workflows.edit(ID, [{ _tag: "SetSetting", setting: "prompt", value: text }], { author: "User", summary: "" })
-  yield* runs.start(ID)
+  yield* runs.start(ID, "Ask")
   yield* submitted(fake)
   const sent = fake.requests.find(({ path }) => path === "/prompt")!.body as { prompt: Record<string, { inputs: Record<string, unknown> }> }
   expect(sent.prompt["27"]!.inputs.text).toBe(text)
@@ -82,7 +83,7 @@ test("a prompt reaches ComfyUI exactly as written", () => run(Effect.gen(functio
 test("a dropped progress connection still finishes", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs } = yield* setup(fake)
-  yield* runs.start(ID)
+  yield* runs.start(ID, "Ask")
   const id = yield* submitted(fake)
   yield* Effect.sleep("50 millis")
   fake.dropSockets()
@@ -94,36 +95,36 @@ test("a dropped progress connection still finishes", () => run(Effect.gen(functi
 test("missing files, a second run and no connection are refused with the reason", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith({ unet: [], vae: [] }) })
   const { runs, connection } = yield* setup(fake)
-  expect(yield* Effect.flip(runs.start(ID))).toMatchObject({ reason: { _tag: "NotReady", missing: ["z_int8.safetensors", "ae.safetensors"] } })
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "NotReady", missing: ["z_int8.safetensors", "ae.safetensors"] } })
   expect(fake.requests.some(({ path }) => path === "/prompt")).toBe(false)
   const ready = yield* startFakeComfy({ nodes: nodesWith() })
   yield* connection.connect(ready.address)
-  yield* runs.start(ID)
-  expect(yield* Effect.flip(runs.start(ID))).toMatchObject({ reason: { _tag: "AlreadyRunning" } })
+  yield* runs.start(ID, "Ask")
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "AlreadyRunning" } })
   const other = yield* setup(ready)
   yield* other.connection.reset
-  expect(yield* Effect.flip(other.runs.start(ID))).toMatchObject({ reason: { _tag: "NotConnected" } })
+  expect(yield* Effect.flip(other.runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "NotConnected" } })
 })))
 
 test("running out of memory, a refusal and another failure are told apart", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs } = yield* setup(fake)
-  yield* runs.start(ID)
+  yield* runs.start(ID, "Ask")
   fake.fail(yield* submitted(fake), "torch.OutOfMemoryError", "Allocation on device 0 would exceed allowed memory.")
   expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "OutOfMemory" } })
-  yield* runs.start(ID)
+  yield* runs.start(ID, "Ask")
   fake.fail(yield* submitted(fake), "ValueError", "bad thing")
   expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "Failed", message: "bad thing" } })
   const refusing = yield* startFakeComfy({ nodes: nodesWith(), rejection: { error: { message: "Nope" }, node_errors: { "3": { errors: [{ message: "Value too big", details: "steps" }] } } } })
   const other = yield* setup(refusing)
-  yield* other.runs.start(ID)
+  yield* other.runs.start(ID, "Ask")
   expect((yield* settled(other.runs)).state).toMatchObject({ failure: { _tag: "Rejected", reasons: ["Value too big: steps"] } })
 })))
 
 test("cancelling stops only this run's job", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs, path } = yield* setup(fake)
-  const { id } = yield* runs.start(ID)
+  const { id } = yield* runs.start(ID, "Ask")
   yield* submitted(fake)
   fake.running.push("someone-elses")
   yield* runs.cancel(id)
@@ -137,7 +138,7 @@ test("a run that finished while the service was down is saved after the restart"
   const path = directory()
   const id = yield* Effect.scoped(Effect.gen(function* () {
     const { runs } = yield* setup(fake, path)
-    yield* runs.start(ID)
+    yield* runs.start(ID, "Ask")
     return yield* submitted(fake)
   }))
   fake.finish(id, { "a.png": picture })
@@ -151,21 +152,21 @@ test("starting again first saves a run left from before the restart", () => run(
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const path = directory()
   const id = yield* Effect.scoped(Effect.gen(function* () {
-    yield* (yield* setup(fake, path)).runs.start(ID)
+    yield* (yield* setup(fake, path)).runs.start(ID, "Ask")
     return yield* submitted(fake)
   }))
   fake.finish(id, { "a.png": picture })
   const { runs, images } = yield* setup(fake, path)
-  expect(yield* Effect.flip(runs.start(ID))).toMatchObject({ reason: { _tag: "AlreadyRunning" } })
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "AlreadyRunning" } })
   yield* settled(runs)
   expect((yield* images.list({ offset: 0, limit: 10 })).total).toBe(1)
-  expect((yield* runs.start(ID)).id).not.toBe(id as never)
+  expect((yield* runs.start(ID, "Ask")).id).not.toBe(id as never)
 })))
 
 test("when ComfyUI restarts and forgets the run, it fails with a clear reason", () => run(Effect.gen(function* () {
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs, path, connection } = yield* setup(fake)
-  yield* runs.start(ID)
+  yield* runs.start(ID, "Ask")
   yield* submitted(fake)
   yield* Effect.promise(() => fake.stop())
   expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "StoppedResponding" } })
@@ -180,7 +181,7 @@ test("images are listed newest first in pages, and deleting one removes only Mag
   const fake = yield* startFakeComfy({ nodes: nodesWith() })
   const { runs, images } = yield* setup(fake)
   for (const name of ["one.png", "two.png", "three.png"]) {
-    yield* runs.start(ID)
+    yield* runs.start(ID, "Ask")
     fake.finish(yield* submitted(fake), { [name]: new Uint8Array([name.length]) })
     yield* settled(runs)
   }
@@ -191,4 +192,37 @@ test("images are listed newest first in pages, and deleting one removes only Mag
   expect((yield* images.list({ offset: 0, limit: 2 })).total).toBe(2)
   expect(yield* Effect.flip(images.read(first.images[0]!.id))).toMatchObject({ _tag: "ImageNotFound" })
   expect(fake.requests.filter(({ method, path }) => method === "POST" && path !== "/prompt")).toEqual([])
+})))
+
+/** A card that notes when a run takes and leaves it. */
+const watchedGpu = (log: string[], chatting = false): SharedGpu => {
+  const noted = (name: string, work: Effect.Effect<void>) => Effect.acquireUseRelease(Effect.sync(() => { log.push(name) }), () => work, () => Effect.sync(() => { log.push("left") }))
+  return { chatIsBusy: Effect.succeed(chatting), use: (stopChat, work) => noted(stopChat ? "stop chat" : "use", work), join: work => noted("join", work) }
+}
+
+test("a run asks before it disturbs a chat model that is answering", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const log: string[] = []
+  const { runs } = yield* setup(fake, directory(), textToImage, watchedGpu(log, true))
+  expect(yield* Effect.flip(runs.start(ID, "Ask"))).toMatchObject({ reason: { _tag: "ChatIsBusy" } })
+  expect(log).toEqual([])
+  yield* runs.start(ID, "Stop")
+  yield* submitted(fake)
+  expect(log).toEqual(["stop chat"])
+})))
+
+test.each(["success", "failure", "cancel", "crash"])("the graphics card is left after %s", (how) => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const log: string[] = []
+  const { runs } = yield* setup(fake, directory(), textToImage, watchedGpu(log))
+  yield* runs.start(ID, "Ask")
+  const id = yield* submitted(fake)
+  expect(log).toEqual(["use"])
+  if (how === "success") fake.finish(id, { "a.png": picture })
+  else if (how === "failure") fake.fail(id, "RuntimeError", "no")
+  else if (how === "cancel") yield* runs.cancel((yield* runs.current).pipe(Option.getOrThrow).id)
+  else yield* Effect.promise(() => fake.stop())
+  yield* settled(runs)
+  yield* Effect.sleep("20 millis")
+  expect(log).toEqual(["use", "left"])
 })))

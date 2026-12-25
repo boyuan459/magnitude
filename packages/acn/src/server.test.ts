@@ -1,3 +1,5 @@
+import { LOCAL_CODEX_MODEL_PREFIX } from "./inference-gateway"
+import { makeGatedFetch, makeGpuGate } from "./gpu-gate"
 import { BunContext, BunHttpServer } from "@effect/platform-bun"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -147,6 +149,55 @@ describe("ACN public HTTP listener", () => {
       expect((yield* rpc(origin, ACN_INSTANCE_ID)).status).toBe(503)
       expect(dispatched).toBe(1)
     })).pipe(Effect.provide(Layer.merge(FetchHttpClient.layer, BunContext.layer))))
+  })
+})
+
+describe("chat while an image is made", () => {
+  it("holds requests for the local model until the image is done, over HTTP and the Codex socket", async () => {
+    const seen: string[] = []
+    const engine = Bun.serve<undefined, never>({
+      port: 0,
+      fetch: (request, server) => {
+        if (server.upgrade(request, { data: undefined })) return
+        seen.push(`${request.method} ${new URL(request.url).pathname}`)
+        return Response.json({ object: "list", data: [] })
+      },
+      websocket: { message: (socket) => { seen.push("socket"); socket.send(JSON.stringify({ type: "response.completed", response: {} })) } },
+    })
+    await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const lifecycle = yield* makeAcnServiceLifecycle()
+      const router = yield* HttpLayerRouter.make
+      const target = { origin: new URL(loopbackOrigin(engine.port!)), clientOptions: { headers: {} } }
+      const gate = yield* makeGpuGate({ free: Effect.sync(() => { seen.push("memory freed") }) })
+      yield* installAcnPublicRoutes(router, lifecycle, target, yield* makeRemoteAccess(LOOPBACK_ONLY), makeGatedFetch(target.origin, gate), undefined, undefined, gate)
+      const base = `${loopbackOrigin(yield* listen(router, 0))}/inference`
+      const image = yield* Scope.make()
+      yield* gate.image.pipe(Scope.extend(image))
+
+      const chat = fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: "m", messages: [] }) })
+      const open = (path: string) => Effect.acquireRelease(Effect.promise(() => new Promise<WebSocket>((resolve, reject) => {
+        const socket = new WebSocket(`${base.replace("http", "ws")}${path}`)
+        socket.onopen = () => resolve(socket)
+        socket.onerror = () => reject(new Error("The socket didn’t open"))
+      })), socket => Effect.sync(() => socket.close()))
+      const ask = JSON.stringify({ type: "response.create", model: `${LOCAL_CODEX_MODEL_PREFIX}m`, input: [] })
+      const [socket, gone] = [yield* open("/v1/proxies/codex/v1/responses"), yield* open("/v1/proxies/codex/v1/responses")]
+      const answered = new Promise<string>((resolve) => { socket.onmessage = ({ data }) => resolve(String(data)) })
+      socket.send(ask)
+      gone.send(ask)
+      yield* Effect.promise(() => fetch(`${base}/v1/models`).then(response => response.text()))
+      yield* Effect.sleep("100 millis")
+      gone.close()
+      yield* Effect.sleep("100 millis")
+      expect(seen).toEqual(["GET /v1/models"])
+
+      yield* Scope.close(image, Exit.void)
+      expect((yield* Effect.promise(() => chat)).status).toBe(200)
+      expect(yield* Effect.promise(() => answered)).toContain("response.completed")
+      yield* Effect.sleep("50 millis")
+      expect(seen.slice(0, 2)).toEqual(["GET /v1/models", "memory freed"])
+      expect(seen.slice(2).sort()).toEqual(["POST /v1/chat/completions", "socket"])
+    })).pipe(Effect.timeout("4 seconds"), Effect.ensuring(Effect.promise(() => engine.stop(true))), Effect.provide(Layer.merge(FetchHttpClient.layer, BunContext.layer))))
   })
 })
 

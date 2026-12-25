@@ -103,6 +103,12 @@ test("a file the user already has is used as it is, in any subfolder, with no do
   expect(readFileSync(join(kind, "mine", NAME), "utf8")).toBe("another version")
 })))
 
+/** What a folder holds once the download has tidied up, which it does after saying how it ended. */
+const leaves = (folder: string, expected: Record<string, string>) => Effect.gen(function* () {
+  for (let tries = 0; tries < 100 && Object.keys(snapshot(folder)).length !== Object.keys(expected).length; tries++) yield* Effect.sleep("10 millis")
+  expect(snapshot(folder)).toEqual(expected)
+})
+
 test("a stopped download continues from where it was, and ComfyUI never sees a partial file", () => run(Effect.gen(function* () {
   const hub = yield* startHub({ hold: new Promise(() => {}), breakAfter: 100_000 })
   const { files, kind, until } = yield* setup({ hub: hub.url })
@@ -111,10 +117,13 @@ test("a stopped download continues from where it was, and ComfyUI never sees a p
   expect(modelNames(kind)).toEqual([])
   yield* files.cancel(REF)
   expect(yield* until(state => state._tag === "Missing")).toEqual({ _tag: "Missing", keptBytes: 100_000 })
-  hub.state.hold = undefined
-  hub.state.breakAfter = undefined
+  let release = () => {}
+  hub.state.hold = new Promise<void>((resolve) => { release = resolve })
+  hub.state.breakAfter = 0
   hub.requests.length = 0
   yield* files.download(REF)
+  expect(yield* until(state => state._tag === "Downloading")).toMatchObject({ receivedBytes: 100_000 })
+  release()
   yield* until(isReady)
   expect(hub.requests.at(-1)!.range).toBe(`bytes=100000-${content.length - 1}`)
   expect(snapshot(kind)).toEqual({ [NAME]: sha(content) })
@@ -128,7 +137,7 @@ test("a file with a bad checksum is discarded and the user's own files are untou
   const before = snapshot(models)
   yield* files.download(REF)
   expect(yield* until(state => state._tag === "Failed")).toEqual({ _tag: "Failed", reason: "Corrupt" })
-  expect(snapshot(models)).toEqual(before)
+  yield* leaves(models, before)
   hub.state.bytes = content
   yield* files.download(REF)
   yield* until(isReady)
@@ -145,7 +154,7 @@ test("when the name appears during the download, that file is kept", () => run(E
   writeFileSync(join(kind, NAME), "the user's")
   release()
   yield* until(state => state._tag === "Ready" && !state.downloadedHere)
-  expect(snapshot(kind)).toEqual({ [NAME]: sha(new TextEncoder().encode("the user's")) })
+  yield* leaves(kind, { [NAME]: sha(new TextEncoder().encode("the user's")) })
 })))
 
 test("a file changed since its download is not deleted", () => run(Effect.gen(function* () {

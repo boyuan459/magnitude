@@ -1,6 +1,7 @@
 import { Rpc } from "@effect/rpc"
 import { Schema } from "effect"
 import {
+  WhenChatting,
   ComfyConnectionState,
   ComfyFolderUnusable,
   DownloadedModel,
@@ -90,7 +91,7 @@ const RenameWorkflow = Rpc.make("RenameWorkflow", { payload: Schema.Struct({ id:
 const DeleteWorkflow = Rpc.make("DeleteWorkflow", { payload: workflow, success: Schema.Struct({}), error: workflowErrors }).pipe(atMostOnce)
 
 const StartImageRun = Rpc.make("StartImageRun", {
-  payload: Schema.Struct({ workflow: WorkflowId }),
+  payload: Schema.Struct({ workflow: WorkflowId, whenChatting: WhenChatting }),
   success: ImageRun,
   error: Schema.Union(ImageRunRefused, WorkflowNotFound, ImageStorageFailed),
 }).pipe(atMostOnce)

@@ -175,7 +175,7 @@ export const makeModelFiles = (options: {
       : Effect.logDebug(`Moving the download instead of linking it: ${error.message}`).pipe(Effect.zipRight(fs.rename(from, to)), Effect.as(true)))),
   )
 
-  const transfer = (ref: ModelSizeRef, size: ModelSize, folder: string) => {
+  const transfer = (ref: ModelSizeRef, size: ModelSize, folder: string, kept: number) => {
     const key = keyOf(ref)
     const staging = stagingFolder(folder)
     const complete = path.join(staging, `${size.sha256}.complete`)
@@ -187,7 +187,8 @@ export const makeModelFiles = (options: {
           destination: complete, bytes: size.bytes, sha256: size.sha256,
           strategy: { _tag: "Segmented", concurrency: 4, chunkBytes: CHUNK_BYTES, fallbackToSequential: true },
           policy: { ...downloadPolicy, ...options.policy },
-          onProgress: Option.some(({ acceptedBytes }) => show(key, Option.some({ _tag: "Downloading", receivedBytes: acceptedBytes, totalBytes: size.bytes }))),
+          // Kept bytes are counted anew, from 0.
+          onProgress: Option.some(({ acceptedBytes }) => show(key, Option.some({ _tag: "Downloading", receivedBytes: Math.max(kept, acceptedBytes), totalBytes: size.bytes }))),
           onVerificationProgress: Option.none(),
         })
       }
@@ -234,12 +235,13 @@ export const makeModelFiles = (options: {
       const folder = yield* destinationFolder(model, state.modelsFolder.value.path)
       const cannotWrite = () => refuse({ _tag: "CannotWrite", path: folder })
       yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.zipRight(fs.access(folder, { writable: true })), Effect.mapError(cannotWrite))
-      const neededBytes = size.bytes - (yield* keptBytes(folder, size)) + CHUNK_BYTES
+      const kept = Math.min(yield* keptBytes(folder, size), size.bytes)
+      const neededBytes = size.bytes - kept + CHUNK_BYTES
       const freeBytes = yield* options.freeBytes?.(folder) ?? Effect.tryPromise({ try: () => statfs(folder), catch: cannotWrite }).pipe(Effect.map(({ bavail, bsize }) => bavail * bsize))
       if (freeBytes < neededBytes) return yield* refuse({ _tag: "NotEnoughSpace", neededBytes, freeBytes })
 
-      yield* show(keyOf(ref), Option.some({ _tag: "Downloading", receivedBytes: 0, totalBytes: size.bytes }))
-      const fiber = yield* Effect.forkIn(Effect.yieldNow().pipe(Effect.zipRight(transfer(ref, size, folder))), scope)
+      yield* show(keyOf(ref), Option.some({ _tag: "Downloading", receivedBytes: kept, totalBytes: size.bytes }))
+      const fiber = yield* Effect.forkIn(Effect.yieldNow().pipe(Effect.zipRight(transfer(ref, size, folder, kept))), scope)
       yield* Ref.update(fibers, map => new Map(map).set(keyOf(ref), fiber))
     }).pipe(starting.withPermits(1)),
     cancel: ref => Effect.flatMap(Ref.get(fibers), map => {

@@ -36,6 +36,7 @@ export const runRefusedNotice = ({ reason }: ImageRunRefused): NoticeContent => 
     case "AlreadyRunning": return { title: "An image is still being made", description: "Wait until it’s finished, or cancel it." }
     case "NotReady": return { title: "Something is still missing", description: `ComfyUI doesn’t have ${reason.missing.join(", ")}.` }
     case "Invalid": return { title: "ComfyUI can’t run this workflow", description: reason.reasons.join(" ") }
+    case "ChatIsBusy": return { title: "Your chat model is busy", description: "Wait until it has answered, then generate again." }
   }
 }
 
