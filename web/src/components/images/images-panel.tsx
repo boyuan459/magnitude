@@ -9,6 +9,7 @@ import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog"
 import { Progress } from "../ui/progress"
 import { ASSISTANT_BUTTON_SPACE } from "./assistant-window"
+import { lastActedOn } from "./create-panel"
 import { HistoryDialog } from "./history-dialog"
 
 /** The images made together with the newest one. */
@@ -103,11 +104,13 @@ export function ImageActions({ image, onSelectWorkflow, onDelete }: { image: Gen
   const source = useImageSource(image.id)
   const workflow = Option.getOrUndefined(Result.value(useAtomValue(client.Images.GetWorkflow({ id: image.workflow.id })).result))
   const edit = useAtomSet(client.Images.EditWorkflow)
+  const actOn = useAtomSet(lastActedOn)
   const remove = useAtomSet(client.Images.DeleteImage)
   const extension = /^data:image\/(\w+)/.exec(source ?? "")?.[1]?.replace("jpeg", "jpg") ?? "png"
   const reuse = workflow && (() => {
     onSelectWorkflow(workflow.id)
     const [first, ...rest] = settingsToReuse(image, workflow.draft)
+    actOn(workflow.id)
     if (first !== undefined) edit({ id: workflow.id, edits: [first, ...rest] })
   })
   return <ImageActionsView source={source} filename={`magnitude-${image.id}.${extension}`} onReuse={reuse} onDelete={() => { onDelete(); remove({ id: image.id }) }} />

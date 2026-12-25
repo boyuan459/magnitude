@@ -65,7 +65,7 @@ export const makeImageRuns = (options: {
   const path = yield* Path.Path
   const file = path.join(options.directory, "run.json")
   const state = yield* SubscriptionRef.make(Option.none<ImageRun>())
-  const active = yield* Ref.make(Option.none<{ readonly client: ComfyClient; readonly pending: PendingRun; readonly fiber: Fiber.RuntimeFiber<void> }>())
+  const active = yield* Ref.make(Option.none<{ readonly client: ComfyClient; readonly pending: PendingRun; readonly fiber: Fiber.RuntimeFiber<void>; readonly cancelled: Ref.Ref<boolean> }>())
   const lock = yield* Effect.makeSemaphore(1)
 
   const failed = (error: { readonly message: string }) => new ImageStorageFailed({ message: `Couldn’t save the run: ${error.message}` })
@@ -82,8 +82,12 @@ export const makeImageRuns = (options: {
   const conclude = (client: ComfyClient, pending: PendingRun, outcome: RunOutcome) => Effect.gen(function* () {
     if (outcome._tag === "Failed") return yield* forget.pipe(Effect.zipRight(fail(pending, failureOf(outcome))))
     yield* show(pending, { _tag: "Saving" })
-    // Previews go to ComfyUI's temporary folder.
-    const pictures = yield* Effect.forEach(outcome.images.filter(({ type }) => type === "output"), image => Effect.map(client.view(image), bytes => ({ name: image.filename, bytes })), { concurrency: 4 })
+    // Previews on the way go to ComfyUI's temporary folder. Some workflows end in one.
+    const made = outcome.images.filter(({ node, type }) => type === "output" || node === pending.draft.output)
+    if (made.length === 0) return yield* forget.pipe(Effect.zipRight(fail(pending, { _tag: "Failed", message: "The workflow finished without making a picture." })))
+    const fetched = yield* Effect.forEach(made, image => Effect.map(client.view(image), Option.map(bytes => ({ name: image.filename, bytes }))), { concurrency: 4 })
+    const pictures = fetched.flatMap(Option.toArray)
+    if (pictures.length === 0) return yield* forget.pipe(Effect.zipRight(fail(pending, { _tag: "Lost" })))
     const images = yield* options.images.save(pending, pictures)
     yield* forget
     yield* show(pending, { _tag: "Finished", images })
@@ -129,19 +133,28 @@ export const makeImageRuns = (options: {
         // The run stays remembered, so its result is saved if ComfyUI comes back with it.
         if (now - since >= patience) return yield* end(fail(pending, { _tag: "StoppedResponding" }))
       }
-      yield* Effect.raceFirst(Fiber.join(live).pipe(Effect.zipRight(Effect.sleep("100 millis"))), Effect.sleep(Math.min(1000, patience / 4)))
+      yield* Effect.raceFirst(Fiber.await(live).pipe(Effect.zipRight(Effect.sleep("100 millis"))), Effect.sleep(Math.min(1000, patience / 4)))
     }
   }).pipe(Effect.scoped)
 
-  const begin = (client: ComfyClient, pending: PendingRun, work: Effect.Effect<void>) => Effect.gen(function* () {
+  /** Takes a run's job off ComfyUI. It stops at the next step, and holds the graphics card until then. */
+  const stopJob = (client: ComfyClient, { id }: PendingRun) => client.cancel(id).pipe(
+    Effect.zipRight(client.queue.pipe(Effect.repeat({ until: jobs => !jobs.includes(id), schedule: Schedule.spaced("200 millis") }))),
+    Effect.timeout("10 seconds"), Effect.ignore,
+    // Runs while the work is being interrupted, where a time limit only works in a fiber of its own.
+    Effect.interruptible, Effect.forkDaemon, Effect.flatMap(Fiber.await), Effect.asVoid,
+  )
+  /** Works on a run while `hold` keeps the graphics card. A cancelled job is gone before the card is given up; a job outlives the service. */
+  const begin = (client: ComfyClient, pending: PendingRun, hold: (work: Effect.Effect<void>) => Effect.Effect<void>, work: Effect.Effect<void>) => Effect.gen(function* () {
     yield* show(pending, { _tag: "Waiting" })
-    const fiber = yield* Effect.forkIn(work, scope)
-    yield* Ref.set(active, Option.some({ client, pending, fiber }))
+    const cancelled = yield* Ref.make(false)
+    const fiber = yield* Effect.forkIn(hold(work.pipe(Effect.onInterrupt(() => Effect.whenEffect(stopJob(client, pending), Ref.get(cancelled))))), scope)
+    yield* Ref.set(active, Option.some({ client, pending, fiber, cancelled }))
   })
   /** Follows the remembered run, if there is one; its image may be waiting in ComfyUI. */
   const resume = (client: ComfyClient) => Effect.flatMap(remembered, Option.match({
     onNone: () => Effect.succeed(false),
-    onSome: pending => begin(client, pending, options.gpu.join(follow(client, pending))).pipe(Effect.as(true)),
+    onSome: pending => begin(client, pending, options.gpu.join, follow(client, pending)).pipe(Effect.as(true)),
   }))
   const isActive = Effect.map(SubscriptionRef.get(state), Option.exists(isRunActive))
 
@@ -182,7 +195,7 @@ export const makeImageRuns = (options: {
 
       // Remembered first, so a finished image is never lost to a restart in between.
       yield* remember(pending)
-      yield* begin(client, pending, options.gpu.use(whenChatting === "Stop", uploaded.pipe(Effect.matchEffect({
+      yield* begin(client, pending, work => options.gpu.use(whenChatting === "Stop", work), uploaded.pipe(Effect.matchEffect({
         onFailure: () => forget.pipe(Effect.zipRight(fail(pending, { _tag: "Failed", message: "The picture couldn’t be sent to ComfyUI." }))),
         onSuccess: images => client.submit(pending.id, graphWith(images)).pipe(
           Effect.matchEffect({
@@ -193,19 +206,15 @@ export const makeImageRuns = (options: {
               : follow(client, pending),
           }),
         ),
-      }))))
+      })))
       return { id: pending.id, workflow: id, state: { _tag: "Waiting" } } satisfies ImageRun
     }).pipe(lock.withPermits(1)),
     cancel: (id) => Effect.gen(function* () {
       const running = yield* Ref.get(active)
       if (!(yield* isActive) || Option.isNone(running) || running.value.pending.id !== id) return
-      const { client, pending, fiber } = running.value
+      const { pending, fiber, cancelled } = running.value
+      yield* Ref.set(cancelled, true)
       yield* Fiber.interrupt(fiber)
-      yield* client.cancel(id).pipe(
-        // ComfyUI stops at the next step, and holds the graphics card until then.
-        Effect.zipRight(client.queue.pipe(Effect.repeat({ until: jobs => !jobs.includes(id), schedule: Schedule.spaced("200 millis") }))),
-        Effect.timeout("10 seconds"), Effect.ignore,
-      )
       yield* forget
       yield* show(pending, { _tag: "Cancelled" })
     }).pipe(lock.withPermits(1)),

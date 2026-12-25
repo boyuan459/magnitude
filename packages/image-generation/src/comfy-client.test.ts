@@ -59,14 +59,15 @@ test("a refused graph carries ComfyUI's messages for each node", async () => {
 test("history is none until a run ends, then lists its images or its error", () => withFake({}, (client, fake) => Effect.gen(function* () {
   expect(yield* client.history(ID)).toEqual(Option.none())
   fake.finish(ID, { "a.png": new Uint8Array([1, 2]) })
-  expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Succeeded", images: [{ filename: "a.png", subfolder: "", type: "output" }] }))
+  expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Succeeded", images: [{ node: "9", filename: "a.png", subfolder: "", type: "output" }] }))
   fake.fail(ID, "torch.OutOfMemoryError", "Allocation on device")
   expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Failed", exceptionType: "torch.OutOfMemoryError", message: "KSampler: Allocation on device" }))
 })))
 
 test("fetches an image's bytes", () => withFake({}, (client, fake) => Effect.gen(function* () {
   fake.finish(ID, { "a b.png": new Uint8Array([1, 2, 3]) })
-  expect(yield* client.view({ filename: "a b.png", subfolder: "", type: "output" })).toEqual(new Uint8Array([1, 2, 3]))
+  expect(yield* client.view({ filename: "a b.png", subfolder: "", type: "output" })).toEqual(Option.some(new Uint8Array([1, 2, 3])))
+  expect(yield* client.view({ filename: "gone.png", subfolder: "", type: "output" })).toEqual(Option.none())
 })))
 
 test("uploads input images to the temporary folder, which ComfyUI empties itself", () => withFake({}, (client, fake) => Effect.gen(function* () {

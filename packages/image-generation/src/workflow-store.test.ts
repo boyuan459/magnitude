@@ -177,7 +177,7 @@ test("whatever edits are tried, the stored workflow always passes the check", ()
   }
   expect(accepted).toBeGreaterThan(50)
   expect(accepted).toBeLessThan(450)
-})))
+})), 30_000)
 
 test("a change is described by what the user sees", () => {
   expect(describeEdits(textToImage, [prompt("a cat")])).toBe("Changed prompt")

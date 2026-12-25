@@ -14,6 +14,10 @@ export interface FakeComfyOptions {
   readonly rejection?: unknown
   /** Answers every request with a web page, as another program would. */
   readonly html?: boolean
+  /** How long a cancelled job still runs. */
+  readonly cancelTakes?: number
+  /** Images that can't be fetched at first. */
+  readonly brokenViews?: number
   /** Never answers. */
   readonly stall?: boolean
 }
@@ -30,6 +34,7 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
     const history: Record<string, unknown> = {}
     const images = new Map<string, Uint8Array>()
     const running: string[] = []
+    let brokenViews = options.brokenViews ?? 0
     const sockets = new Set<Bun.ServerWebSocket<undefined>>()
     const server = Bun.serve({
       port: options.port ?? 0,
@@ -67,6 +72,7 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
           return Response.json({ name: image.name, subfolder, type })
         }
         if (path === "/view") {
+          if (brokenViews-- > 0) return new Response(null, { status: 500 })
           const bytes = images.get(url.searchParams.get("filename") ?? "")
           return bytes ? new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png" } }) : new Response(null, { status: 404 })
         }
@@ -81,9 +87,11 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
         }
         if (one[1] === "history" && one[2]) return Response.json(one[2] in history ? { [one[2]]: history[one[2]] } : {})
         if (path.startsWith("/api/jobs/") && path.endsWith("/cancel")) {
-          const at = running.indexOf(one[3]!)
-          if (at >= 0) running.splice(at, 1)
-          return Response.json({ cancelled: at >= 0 })
+          const known = running.includes(one[3]!)
+          const stop = () => { running.splice(0, running.length, ...running.filter(id => id !== one[3])) }
+          if (options.cancelTakes === undefined) stop()
+          else setTimeout(stop, options.cancelTakes)
+          return Response.json({ cancelled: known })
         }
         return new Response(null, { status: 404 })
       },
@@ -96,14 +104,14 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
       history,
       send,
       /** Ends a run with these images, as ComfyUI's history would show it. */
-      finish: (promptId: string, files: Readonly<Record<string, Uint8Array>>) => {
+      finish: (promptId: string, files: Readonly<Record<string, Uint8Array>>, { type = "output", silently = false } = {}) => {
         for (const [name, bytes] of Object.entries(files)) images.set(name, bytes)
         history[promptId] = {
-          outputs: { "9": { images: Object.keys(files).map(filename => ({ filename, subfolder: "", type: "output" })) } },
+          outputs: { "9": { images: Object.keys(files).map(filename => ({ filename, subfolder: "", type })) } },
           status: { status_str: "success", completed: true, messages: [] },
         }
         running.splice(0, running.length, ...running.filter(id => id !== promptId))
-        send("executing", { node: null, prompt_id: promptId })
+        if (!silently) send("executing", { node: null, prompt_id: promptId })
       },
       fail: (promptId: string, exceptionType: string, message: string) => {
         history[promptId] = {
@@ -113,6 +121,8 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
         running.splice(0, running.length, ...running.filter(id => id !== promptId))
         send("executing", { node: null, prompt_id: promptId })
       },
+      /** Loses a finished image. */
+      lose: (name: string) => { images.delete(name) },
       dropSockets: () => { for (const socket of sockets) socket.terminate() },
       socketCount: () => sockets.size,
       stop: () => server.stop(true),

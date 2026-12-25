@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react"
 import { Cause, Option } from "effect"
-import { Result, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
+import { Atom, Result, useAtom, useAtomSet, useAtomValue } from "@effect-atom/atom-react"
 import { ArrowLeftIcon } from "@phosphor-icons/react"
 import { useAgentClient } from "@magnitudedev/client-common"
 import { type ComfyConnectionState, type ImageRun, isRunActive, type WhenChatting, type WorkflowEdit, type WorkflowId, type WorkflowSetting, type WorkflowSummary, type WorkflowView } from "@magnitudedev/sdk"
@@ -10,7 +10,7 @@ import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
 import { useAskAssistant } from "./assistant-window"
 import { ImportDialog } from "./import-dialog"
-import { downloadNotice, generateBlocker, openProblem, type Problem, runFailureNotice, runRefusedNotice } from "./messages"
+import { downloadNotice, generateBlocker, openProblem, type Problem, runProblems, runRefusedNotice } from "./messages"
 import { ModelListView } from "./model-list"
 import { isPicture, PictureFields } from "./picture-field"
 import { PromptField, type SaveSetting, SettingFields, type SmallSetting } from "./setting-fields"
@@ -72,6 +72,11 @@ const refusal = <E,>(result: Result.Result<unknown, E>): Option.Option<E> => Res
 const refusedProblem = <E,>(result: Result.Result<unknown, E>, notice: (error: E) => NoticeContent): ReadonlyArray<Problem> =>
   Option.toArray(refusal(result)).map(error => ({ cause: error, notice: notice(error) }))
 
+/** What caused the problems the user has answered, dismissed or moved on from. Kept while the app is open, as the problems are. */
+const settledCauses = Atom.keepAlive(Atom.make<ReadonlySet<unknown>>(new Set()))
+/** The workflow the user last did something with. A refused action is a problem of that one only. */
+export const lastActedOn = Atom.keepAlive(Atom.make<WorkflowId | null>(null))
+
 export function CreatePanel({ workflow, workflows, connection, onSelect, onHide }: {
   workflow: WorkflowView
   workflows: ReadonlyArray<WorkflowSummary>
@@ -102,20 +107,21 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const run = Option.flatMap(Result.value(useAtomValue(client.Images.GetImageRun({})).result), ({ run }) => run)
   const ask = useAskAssistant(id)
   const [choosing, setChoosing] = useState<string | null>(null)
-  /** What caused the problems the user has answered, dismissed or moved on from. */
-  const [dealtWith, setDealtWith] = useState<ReadonlySet<unknown>>(new Set())
+  const [dealtWith, setDealtWith] = useAtom(settledCauses)
+  const [actedOn, setActedOn] = useAtom(lastActedOn)
   const dealWith = (...causes: ReadonlyArray<unknown>) => setDealtWith(current => new Set([...current, ...causes]))
   const [importing, setImporting] = useState(false)
   const [viewingAll, setViewingAll] = useState(false)
-  const refusals = [
+  const refused = [
     ...[editing, undoing, resetting, renaming, removing].flatMap(result => refusedProblem(result, error => ({ title: "The change wasn’t saved", description: error._tag === "WorkflowEditRefused" ? error.reasons.join(" ") : "Try again." }))),
     ...refusedProblem(downloading, error => error._tag === "ModelFileRefused" ? downloadNotice(error.reason) : { title: "The download didn’t start", description: "Try again." }),
     ...refusedProblem(starting, error => error._tag === "ImageRunRefused" ? runRefusedNotice(error) : { title: "The image couldn’t be made", description: "Try again." }),
   ]
-  const startRefusal = Option.getOrUndefined(refusal(starting))
+  const refusals = actedOn === id ? refused : []
+  const startRefusal = actedOn === id ? Option.getOrUndefined(refusal(starting)) : undefined
   const chatIsBusy = startRefusal?._tag === "ImageRunRefused" && startRefusal.reason._tag === "ChatIsBusy"
   /** What was refused before doesn't matter once the user does something else. */
-  const moveOn = () => dealWith(...refusals.map(({ cause }) => cause))
+  const moveOn = () => { dealWith(...refused.map(({ cause }) => cause)); setActedOn(id) }
   // Generate waits for the last edit, so it never runs an older prompt.
   const saving = useRef<Promise<unknown>>(Promise.resolve())
   const save = (change: WorkflowEdit) => {
@@ -138,7 +144,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const problems: ReadonlyArray<Problem> = [
     ...refusals.filter(({ cause }) => !chatIsBusy || cause !== startRefusal),
     ...(connected && workflow.problems.length > 0 ? [{ cause: workflow.problems.join(" "), notice: { title: "ComfyUI can’t run this workflow", description: workflow.problems.join(" "), fixable: true } }] : []),
-    ...Option.toArray(run).flatMap(({ id, state }): ReadonlyArray<Problem> => state._tag === "Failed" ? [{ cause: `${id} ${state.failure._tag}`, notice: runFailureNotice(state.failure) }] : []),
+    ...runProblems(run, id),
   ]
   const problem = openProblem(problems, dealtWith)
 
@@ -150,7 +156,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   return <>
     <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={problem?.notice}
       menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => { moveOn(); undo({ id }) }} onReset={() => { moveOn(); reset({ id }) }}
-        onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
+        onImport={() => setImporting(true)} onRename={name => { moveOn(); rename({ id, name }) }} onDelete={() => { moveOn(); remove({ id }) }} />}
       models={list(false)} pictures={pictures.length > 0 && <PictureFields settings={pictures} isLocal={!connected || connection.isLocal} onSave={saveSetting} />}
       onHide={onHide} onGenerate={() => generate("Ask")} onSetting={saveSetting}
       onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }}

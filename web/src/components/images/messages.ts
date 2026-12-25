@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { formatStorageSize } from "@magnitudedev/client-common"
-import type { ImageNotFound, PictureRefused, AssistantRefused, DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
+import type { ImageNotFound, ImageRun, PictureRefused, AssistantRefused, DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowId, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
 import type { NoticeContent } from "../error-notice"
 
 /** Why an image can't be made now; nothing when it can. */
@@ -35,11 +35,15 @@ export const runFailureNotice = (failure: RunFailure): RunNotice => {
   switch (failure._tag) {
     case "OutOfMemory": return { fixable: false, title: "The graphics card ran out of memory", description: "Choose a smaller size or fewer images. A smaller model size also needs less memory." }
     case "StoppedResponding": return { fixable: false, title: "ComfyUI stopped answering", description: "Check that it’s still running. If it finished the image, it will appear here once ComfyUI answers again." }
-    case "Lost": return { fixable: false, title: "ComfyUI lost this image", description: "It was restarted before the image was finished. Generate it again." }
+    case "Lost": return { fixable: false, title: "ComfyUI lost this image", description: "It was restarted, or the file was removed, before Magnitude could save it. Generate it again." }
     case "Rejected": return { fixable: true, title: "ComfyUI refused the workflow", description: failure.reasons.join(" ") }
     case "Failed": return { fixable: true, title: "The image couldn’t be made", description: failure.message }
   }
 }
+
+/** Why the last image wasn't made, on the workflow it was made with. */
+export const runProblems = (run: Option.Option<ImageRun>, workflow: WorkflowId): ReadonlyArray<Problem> =>
+  Option.toArray(run).flatMap(({ id, workflow: made, state }) => made === workflow && state._tag === "Failed" ? [{ cause: `${id} ${state.failure._tag}`, notice: runFailureNotice(state.failure) }] : [])
 
 export const runRefusedNotice = ({ reason }: ImageRunRefused): RunNotice => {
   switch (reason._tag) {

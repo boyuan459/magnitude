@@ -143,6 +143,7 @@ test("a run that finished while the service was down is saved after the restart"
     yield* runs.start(ID, "Ask")
     return yield* submitted(fake)
   }))
+  expect(fake.requests.filter(({ path }) => path.endsWith("/cancel"))).toEqual([])
   fake.finish(id, { "a.png": picture })
   const { runs, images } = yield* setup(fake, path)
   yield* runs.recover
@@ -227,6 +228,53 @@ test.each(["success", "failure", "cancel", "crash"])("the graphics card is left 
   yield* settled(runs)
   yield* Effect.sleep("20 millis")
   expect(log).toEqual(["use", "left"])
+})))
+
+test("a cancelled run keeps the graphics card until ComfyUI has let go of it", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith(), cancelTakes: 300 })
+  const left: Array<ReadonlyArray<string>> = []
+  const noted = (work: Effect.Effect<void>) => work.pipe(Effect.ensuring(Effect.sync(() => { left.push([...fake.running]) })))
+  const { runs } = yield* setup(fake, directory(), textToImage, { chatIsBusy: Effect.succeed(false), use: (_, work) => noted(work), join: noted })
+  const { id } = yield* runs.start(ID, "Ask")
+  yield* submitted(fake)
+  yield* runs.cancel(id)
+  expect((yield* settled(runs)).state._tag).toBe("Cancelled")
+  expect(left).toEqual([[]])
+})))
+
+test("an image that can’t be fetched at first is fetched again", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith(), brokenViews: 1 })
+  const { runs, images } = yield* setup(fake)
+  yield* runs.start(ID, "Ask")
+  const id = yield* submitted(fake)
+  yield* Effect.sleep("50 millis")
+  // The progress connection is still open then.
+  fake.finish(id, { "a.png": picture }, { silently: true })
+  expect((yield* settled(runs)).state._tag).toBe("Finished")
+  expect((yield* images.list({ offset: 0, limit: 10 })).total).toBe(1)
+})))
+
+test("a finished image whose file is gone ends the run", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const { runs, path } = yield* setup(fake)
+  yield* runs.start(ID, "Ask")
+  const id = yield* submitted(fake)
+  fake.finish(id, { "a.png": picture })
+  fake.lose("a.png")
+  expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "Lost" } })
+  expect(existsSync(join(path, "run.json"))).toBe(false)
+})))
+
+test("a workflow that ends in a preview gives its picture too, and one that made none says so", () => run(Effect.gen(function* () {
+  const fake = yield* startFakeComfy({ nodes: nodesWith() })
+  const { runs, images } = yield* setup(fake)
+  yield* runs.start(ID, "Ask")
+  fake.finish(yield* submitted(fake), { "a.png": picture }, { type: "temp" })
+  expect((yield* settled(runs)).state._tag).toBe("Finished")
+  expect((yield* images.list({ offset: 0, limit: 10 })).total).toBe(1)
+  yield* runs.start(ID, "Ask")
+  fake.finish(yield* submitted(fake), {})
+  expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "Failed", message: "The workflow finished without making a picture." } })
 })))
 
 const sharpenPicture: WorkflowDraft = {

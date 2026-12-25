@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { Option } from "effect"
 import { type ImageModel, type ImageRun, ImageRunId, type ModelFile, type ModelFileState, WorkflowId, type WorkflowView } from "@magnitudedev/sdk"
 import { CreatePanelView } from "./create-panel"
-import { downloadNotice, generateBlocker, openProblem, runFailureNotice } from "./messages"
+import { downloadNotice, generateBlocker, openProblem, runFailureNotice, runProblems } from "./messages"
 import { ModelListView } from "./model-list"
 import { WorkflowMenuView } from "./workflow-menu"
 import { sizeChoices } from "./setting-fields"
@@ -64,6 +64,11 @@ describe("Create image", () => {
     expect(openProblem(problems, new Set())?.cause).toBe(refused)
     expect(openProblem(problems, new Set([refused]))?.cause).toBe(outOfMemory)
     expect(openProblem(problems, new Set([refused, outOfMemory]))).toBeUndefined()
+  })
+  it("shows a failed run only on the workflow that failed", () => {
+    const failed: ImageRun = { id: ImageRunId.make("7c0b2f0e-3f0b-4b4e-9f43-0f4f0c1b8a11"), workflow: WorkflowId.make("mine"), state: { _tag: "Failed", failure: { _tag: "Failed", message: "Bad size" } } }
+    expect(runProblems(Option.some(failed), WorkflowId.make("mine"))).toMatchObject([{ notice: { fixable: true, description: "Bad size" } }])
+    expect(runProblems(Option.some(failed), WorkflowId.make("text-to-image"))).toEqual([])
   })
   it("asks for a change when the workflow starts from a picture", () => {
     const picture: WorkflowView["draft"]["settings"][number] = { _tag: "Image", id: "picture", label: "Picture", inputs: [], value: null }

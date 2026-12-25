@@ -45,7 +45,7 @@ const ExecutionError = Schema.Struct({ exception_type: Schema.String, exception_
 
 /** How a run ended. */
 export type RunOutcome =
-  | { readonly _tag: "Succeeded"; readonly images: ReadonlyArray<ComfyFile> }
+  | { readonly _tag: "Succeeded"; readonly images: ReadonlyArray<ComfyFile & { /** The node that made it. */ readonly node: string }> }
   | { readonly _tag: "Failed"; readonly exceptionType: string; readonly message: string }
 
 const Rejection = Schema.Struct({
@@ -87,7 +87,8 @@ export interface ComfyClient {
   readonly progress: (promptId: string) => Stream.Stream<RunProgress, ComfyError>
   /** None while the run is waiting or running, and for a run this ComfyUI doesn't know. */
   readonly history: (promptId: string) => Effect.Effect<Option.Option<RunOutcome>, ComfyError>
-  readonly view: (file: ComfyFile) => Effect.Effect<Uint8Array, ComfyError>
+  /** None when ComfyUI doesn't have the file any more. */
+  readonly view: (file: ComfyFile) => Effect.Effect<Option.Option<Uint8Array>, ComfyError>
   /** Puts a picture in ComfyUI's temporary folder, which ComfyUI empties when it starts, and gives the name a graph uses for it. */
   readonly uploadImage: (name: string, bytes: Uint8Array) => Effect.Effect<string, ComfyError>
   readonly cancel: (promptId: string) => Effect.Effect<boolean, ComfyError>
@@ -166,7 +167,7 @@ export const makeComfyClient = (
     }),
     history: (promptId) => get(`/history/${encodeURIComponent(promptId)}`, Schema.Record({ key: Schema.String, value: HistoryEntry })).pipe(
       Effect.map((entries) => Option.map(Option.fromNullable(entries[promptId]), ({ outputs, status }): RunOutcome => {
-        if (status.status_str === "success") return { _tag: "Succeeded", images: Object.values(outputs).flatMap(({ images }) => images) }
+        if (status.status_str === "success") return { _tag: "Succeeded", images: Object.entries(outputs).flatMap(([node, { images }]) => images.map(image => ({ node, ...image }))) }
         const error = Option.flatMap(
           Option.fromNullable(status.messages.find(([name]) => name === "execution_error")),
           ([, detail]) => Schema.decodeUnknownOption(ExecutionError)(detail),
@@ -177,9 +178,10 @@ export const makeComfyClient = (
         })
       })),
     ),
-    view: (file) => call(HttpClientRequest.get(`${address}/view`).pipe(HttpClientRequest.setUrlParams({ ...file })), response =>
+    view: ({ filename, subfolder, type }) => call(HttpClientRequest.get(`${address}/view`).pipe(HttpClientRequest.setUrlParams({ filename, subfolder, type })), response =>
       response.status === 200
-        ? response.arrayBuffer.pipe(Effect.map(buffer => new Uint8Array(buffer)), Effect.mapError(unreachable))
+        ? response.arrayBuffer.pipe(Effect.map(buffer => Option.some(new Uint8Array(buffer))), Effect.mapError(unreachable))
+        : response.status === 404 ? Effect.succeedNone
         : Effect.fail(notComfy())),
     uploadImage: (name, bytes) => {
       const form = new FormData()
