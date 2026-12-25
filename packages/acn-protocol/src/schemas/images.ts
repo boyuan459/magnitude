@@ -66,3 +66,63 @@ export class ComfyFolderUnusable extends Schema.TaggedError<ComfyFolderUnusable>
 }) {}
 /** Magnitude couldn't read or write its own saved image data. */
 export class ImageStorageFailed extends Schema.TaggedError<ImageStorageFailed>()("ImageStorageFailed", { message: Schema.String }) {}
+
+/** One input of one node. */
+export const InputRef = Schema.Struct({ node: GraphNodeId, input: Schema.String })
+export type InputRef = typeof InputRef.Type
+
+export const PixelSize = Schema.Struct({ width: Schema.Number.pipe(Schema.int(), Schema.positive()), height: Schema.Number.pipe(Schema.int(), Schema.positive()) })
+export type PixelSize = typeof PixelSize.Type
+
+const settingBase = { id: Schema.String.pipe(Schema.minLength(1)), label: Schema.String.pipe(Schema.minLength(1)) }
+
+/**
+ * A control on the page and the node inputs it sets. The setting holds the value; the graph doesn't repeat it.
+ */
+export const WorkflowSetting = Schema.Union(
+  Schema.TaggedStruct("Text", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.String }),
+  Schema.TaggedStruct("Number", {
+    ...settingBase, inputs: Schema.Array(InputRef),
+    min: Schema.Number, max: Schema.Number, step: Schema.Number.pipe(Schema.positive()), value: Schema.Number,
+  }),
+  Schema.TaggedStruct("Choice", { ...settingBase, inputs: Schema.Array(InputRef), options: Schema.Array(Schema.String), value: Schema.String }),
+  Schema.TaggedStruct("Toggle", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.Boolean }),
+  Schema.TaggedStruct("Size", { ...settingBase, width: Schema.Array(InputRef), height: Schema.Array(InputRef), value: PixelSize }),
+  /** Null picks a random seed for each run. */
+  Schema.TaggedStruct("Seed", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.NullOr(Schema.Number.pipe(Schema.int(), Schema.nonNegative())) }),
+  /** An input picture's ID; null until one is chosen. */
+  Schema.TaggedStruct("Image", { ...settingBase, inputs: Schema.Array(InputRef), value: Schema.NullOr(Schema.String) }),
+)
+export type WorkflowSetting = typeof WorkflowSetting.Type
+
+/** A model file a node loads. It names the file; the graph doesn't repeat it. */
+export const WorkflowFile = Schema.Union(
+  /** A model Magnitude offers, in one of its sizes. */
+  Schema.TaggedStruct("Listed", { id: Schema.String, at: InputRef, model: Schema.String, size: Schema.String }),
+  /** A file from an imported workflow that Magnitude doesn't offer, used if ComfyUI has it. */
+  Schema.TaggedStruct("LocalOnly", { id: Schema.String, at: InputRef, filename: Schema.String }),
+)
+export type WorkflowFile = typeof WorkflowFile.Type
+
+export const WorkflowDraft = Schema.Struct({
+  graph: ApiGraph,
+  settings: Schema.Array(WorkflowSetting),
+  files: Schema.Array(WorkflowFile),
+  /** The node whose images the page shows. */
+  output: GraphNodeId,
+})
+export type WorkflowDraft = typeof WorkflowDraft.Type
+
+/** Why ComfyUI couldn't run a workflow. */
+export const WorkflowProblem = Schema.Union(
+  Schema.TaggedStruct("UnknownNode", { node: GraphNodeId, classType: Schema.String }),
+  Schema.TaggedStruct("PaidNode", { node: GraphNodeId, classType: Schema.String }),
+  Schema.TaggedStruct("MissingInput", { node: GraphNodeId, input: Schema.String }),
+  Schema.TaggedStruct("BadValue", { node: GraphNodeId, input: Schema.String, expected: Schema.String }),
+  Schema.TaggedStruct("BadConnection", { node: GraphNodeId, input: Schema.String, detail: Schema.String }),
+  Schema.TaggedStruct("Loop", { node: GraphNodeId }),
+  Schema.TaggedStruct("NoImageOutput", {}),
+  Schema.TaggedStruct("BrokenSetting", { setting: Schema.String, detail: Schema.String }),
+  Schema.TaggedStruct("UnknownFile", { node: GraphNodeId, input: Schema.String, filename: Schema.String }),
+)
+export type WorkflowProblem = typeof WorkflowProblem.Type
