@@ -13,8 +13,11 @@ test("a size is recommended for the graphics card", () => {
   expect(recommend(24 * GiB)).toMatchObject({ "z-image-turbo": "full", "qwen3-4b": "full" })
   expect(recommend(8 * GiB)).toMatchObject({ "z-image-turbo": "nvfp4", "qwen3-4b": "fp4" })
 })
+test("before the graphics card is known, common sizes are recommended", () => {
+  expect(recommend(null)).toEqual({ "z-image-turbo": "int8", "qwen3-4b": "fp8", "flux-decoder": "full" })
+})
 test("without a graphics card, or with a very small one, the smallest is recommended", () => {
-  expect(recommend(null)).toEqual({ "z-image-turbo": "nvfp4", "qwen3-4b": "fp4", "flux-decoder": "full" })
+  expect(recommend(0)).toEqual({ "z-image-turbo": "nvfp4", "qwen3-4b": "fp4", "flux-decoder": "full" })
   expect(recommend(2 * GiB)).toMatchObject({ "z-image-turbo": "nvfp4" })
 })
 test("a size that needs an add-on is never recommended", () => {
@@ -45,4 +48,5 @@ test("a model's sizes say how they fit and whether an add-on is missing", () => 
   expect(sizes(true).find(({ id }) => id === "q4")).toMatchObject({ needsAddOn: false })
   expect(sizes(false).find(({ id }) => id === "int8")).toMatchObject({ needsAddOn: false, filename: "z_image_turbo_int8_convrot.safetensors" })
   expect(sizes(false, Option.none())[0]!.fit).toEqual(Option.none())
+  expect(sizes(false, Option.some(0))[0]!.fit).toEqual(Option.none())
 })

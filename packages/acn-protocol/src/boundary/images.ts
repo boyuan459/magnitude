@@ -88,12 +88,11 @@ const CancelImageRun = Rpc.make("CancelImageRun", {
   success: Schema.Struct({}),
 }).pipe(replaySafe)
 
-/** The latest run since the service started, now and whenever it changes. */
-const WatchImageRun = Rpc.make("WatchImageRun", {
+/** The latest run since the service started. */
+const GetImageRun = Rpc.make("GetImageRun", {
   payload: Schema.Struct({}),
   success: Schema.Struct({ run: Schema.OptionFromNullOr(ImageRun) }),
-  stream: true,
-})
+}).pipe(replaySafe)
 
 const ListImages = Rpc.make("ListImages", {
   payload: Schema.Struct({
@@ -112,16 +111,15 @@ const DeleteImage = Rpc.make("DeleteImage", { payload: Schema.Struct({ id: Image
 /** Every model Magnitude offers for images. */
 const ListImageModels = Rpc.make("ListImageModels", { payload: Schema.Struct({}), success: Schema.Array(ImageModel) }).pipe(replaySafe)
 
-/** A workflow's model files, now and whenever one changes. */
-const WatchModelFiles = Rpc.make("WatchModelFiles", {
+/** A workflow's model files and what ComfyUI has of them. */
+const GetModelFiles = Rpc.make("GetModelFiles", {
   payload: workflow,
   success: Schema.Struct({ files: Schema.Array(ModelFile) }),
   error: Schema.Union(WorkflowNotFound, ImageStorageFailed),
-  stream: true,
-})
+}).pipe(replaySafe)
 
 const modelFileErrors = Schema.Union(ModelFileRefused, ImageStorageFailed)
-/** Starts or continues a download; `WatchModelFiles` reports how it goes. */
+/** Starts or continues a download; `GetModelFiles` reports how it goes. */
 const DownloadModelFile = Rpc.make("DownloadModelFile", { payload: ModelSizeRef, success: Schema.Struct({}), error: modelFileErrors }).pipe(replaySafe)
 /** Stops a download, keeping what has arrived. */
 const CancelModelFile = Rpc.make("CancelModelFile", { payload: ModelSizeRef, success: Schema.Struct({}) }).pipe(replaySafe)
@@ -141,12 +139,12 @@ export const Images = {
   resetWorkflow: ResetWorkflow,
   startImageRun: StartImageRun,
   cancelImageRun: CancelImageRun,
-  watchImageRun: WatchImageRun,
+  getImageRun: GetImageRun,
   listImages: ListImages,
   getImage: GetImage,
   deleteImage: DeleteImage,
   listImageModels: ListImageModels,
-  watchModelFiles: WatchModelFiles,
+  getModelFiles: GetModelFiles,
   downloadModelFile: DownloadModelFile,
   cancelModelFile: CancelModelFile,
   listDownloadedImageModels: ListDownloadedImageModels,

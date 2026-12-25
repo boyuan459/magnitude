@@ -1,6 +1,7 @@
 export * from "./comfy-client"
 export * from "./connection"
 export * from "./check"
+export * from "./announce"
 export * from "./catalog"
 export * from "./defaults"
 export { describeEdits } from "./edit"

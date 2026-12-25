@@ -41,7 +41,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
     const owner = yield* AcnOwner;
     const huggingFace = yield* HuggingFaceAccount;
     const imageConnection = yield* ImageConnection;
-    const { workflows, runs: imageRuns, images, files: modelFiles, models: imageModels, downloadedModels } = yield* ImageStudio;
+    const { workflows, runs: imageRuns, images, files: modelFiles, modelFilesOf, models: imageModels, downloadedModels } = yield* ImageStudio;
     const ownerRequest = (name: string, request: Parameters<typeof requestOwner>[0]) => observeRpcDefects(name, requestOwner(request).pipe(Effect.provideService(AcnOwner, owner)));
     // Observe programming defects without changing the Cause. Expected domain
     // failures stay typed, defects stay defects, and interruption is preserved.
@@ -86,12 +86,12 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       ResetWorkflow: ({ id }) => observeRpcDefects("ResetWorkflow", workflows.reset(id)),
       StartImageRun: ({ workflow }) => observeRpcDefects("StartImageRun", imageRuns.start(workflow)),
       CancelImageRun: ({ run }) => observeRpcDefects("CancelImageRun", imageRuns.cancel(run).pipe(Effect.as({}))),
-      WatchImageRun: () => observeRpcStreamDefects("WatchImageRun", Stream.map(imageRuns.changes, run => ({ run }))),
+      GetImageRun: () => observeRpcDefects("GetImageRun", Effect.map(imageRuns.current, run => ({ run }))),
       ListImages: (page) => observeRpcDefects("ListImages", images.list(page)),
       GetImage: ({ id }) => observeRpcDefects("GetImage", images.read(id)),
       DeleteImage: ({ id }) => observeRpcDefects("DeleteImage", images.remove(id).pipe(Effect.as({}))),
       ListImageModels: () => observeRpcDefects("ListImageModels", imageModels),
-      WatchModelFiles: ({ id }) => observeRpcStreamDefects("WatchModelFiles", Stream.map(modelFiles.watch(Effect.map(workflows.get(id), ({ draft }) => draft)), files => ({ files }))),
+      GetModelFiles: ({ id }) => observeRpcDefects("GetModelFiles", Effect.map(modelFilesOf(id), files => ({ files }))),
       DownloadModelFile: (ref) => observeRpcDefects("DownloadModelFile", modelFiles.download(ref).pipe(Effect.as({}))),
       CancelModelFile: (ref) => observeRpcDefects("CancelModelFile", modelFiles.cancel(ref).pipe(Effect.as({}))),
       ListDownloadedImageModels: () => observeRpcDefects("ListDownloadedImageModels", downloadedModels),

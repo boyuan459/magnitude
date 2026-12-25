@@ -1,10 +1,10 @@
 import { join } from "node:path"
-import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, type WorkflowEdit, type WorkflowId } from "@magnitudedev/acn-protocol"
+import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, type WorkflowId, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
 import {
-  catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeComfyConnection, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, shippedNodes,
+  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeComfyConnection, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, shippedNodes,
   withRecommendedSizes, type WorkflowStore,
 } from "@magnitudedev/image-generation"
-import { type Array as Arr, Context, Effect, Layer, Option, Schedule } from "effect"
+import { type Array as Arr, Context, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
 import { AcnChanges } from "./changes"
 
 /** Where the service keeps its image generation data. */
@@ -18,12 +18,14 @@ export const makeImageConnectionLive = (dataDir: string) => Layer.scoped(ImageCo
   const connection = yield* makeComfyConnection({
     directory: imagesDirectory(dataDir),
     // What ComfyUI has decides whether a workflow can run.
-    onChange: Effect.all([Images.getComfyConnection, Images.getWorkflow, Images.listImageModels].map(({ _tag }) => changes.publish({ operation: _tag })), { discard: true }),
+    onChange: Effect.all([Images.getComfyConnection, Images.getWorkflow, Images.listImageModels, Images.getModelFiles].map(({ _tag }) => changes.publish({ operation: _tag })), { discard: true }),
   })
   // ComfyUI starts and stops on its own, and has no way to tell Magnitude.
   yield* connection.refresh.pipe(Effect.repeat(Schedule.spaced("10 seconds")), Effect.forkScoped)
   return connection
 }))
+
+const sameFiles = Schema.equivalence(Schema.Array(ModelFile))
 
 /** The user's workflows, their runs in ComfyUI and the images these made. */
 export class ImageStudio extends Context.Tag("@magnitudedev/acn/ImageStudio")<ImageStudio, {
@@ -31,6 +33,7 @@ export class ImageStudio extends Context.Tag("@magnitudedev/acn/ImageStudio")<Im
   readonly runs: ImageRuns
   readonly images: ImageStore
   readonly files: ModelFiles
+  readonly modelFilesOf: (id: WorkflowId) => Effect.Effect<ReadonlyArray<ModelFile>, WorkflowNotFound | ImageStorageFailed>
   readonly models: Effect.Effect<ReadonlyArray<ImageModel>>
   readonly downloadedModels: Effect.Effect<ReadonlyArray<DownloadedModel>, ImageStorageFailed>
 }>() {}
@@ -40,22 +43,36 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
   const connection = yield* ImageConnection
   const directory = imagesDirectory(dataDir)
   const announce = (...operations: ReadonlyArray<{ readonly _tag: string }>) => Effect.forEach(operations, ({ _tag }) => changes.publish({ operation: _tag }), { discard: true })
-  const gpuBytes = Effect.map(connection.gpu, Option.map(({ vramBytes }) => vramBytes))
-  const files = yield* makeModelFiles({ directory, connection, catalog, onChange: announce(Images.listDownloadedImageModels) })
+  const files = yield* makeModelFiles({ directory, connection, catalog, onChange: announce(Images.getModelFiles, Images.listDownloadedImageModels) })
   const workflows = yield* makeWorkflowStore({
     directory: join(directory, "workflows"),
-    defaults: Effect.map(gpuBytes, gpu => defaultWorkflows.map(workflow => ({ ...workflow, draft: withRecommendedSizes(workflow.draft, gpu) }))),
+    defaults: Effect.map(connection.gpuBytes, gpu => defaultWorkflows.map(workflow => ({ ...workflow, draft: withRecommendedSizes(workflow.draft, gpu) }))),
     nodes: Effect.map(connection.nodes, Option.getOrElse(() => shippedNodes)),
     files: catalogFiles,
-    onChange: () => Effect.zipRight(announce(Images.listWorkflows, Images.getWorkflow), files.refresh),
+    onChange: () => announce(Images.listWorkflows, Images.getWorkflow, Images.getModelFiles),
   })
   const images = yield* makeImageStore({ directory: join(directory, "saved"), onChange: announce(Images.listImages) })
   const runs = yield* makeImageRuns({ directory, connection, workflows, images, files: catalogFiles })
   // Picks up a run that outlived the service, or a ComfyUI that came back.
   yield* runs.recover.pipe(Effect.repeat(Schedule.spaced("5 seconds")), Effect.forkScoped)
+  yield* announceChanges(runs.changes, announce(Images.getImageRun)).pipe(Effect.forkScoped)
+
+  /** What clients were last told, so they hear about files that come and go without Magnitude. */
+  const told = yield* Ref.make<ReadonlyMap<WorkflowId, ReadonlyArray<ModelFile>>>(new Map())
+  const modelFilesOf = (id: WorkflowId) => workflows.get(id).pipe(
+    Effect.flatMap(({ draft }) => files.state(draft)),
+    Effect.tap(found => Ref.update(told, map => new Map(map).set(id, found))),
+  )
+  yield* Effect.gen(function* () {
+    const before = yield* Ref.get(told)
+    yield* Effect.forEach(before.keys(), modelFilesOf, { discard: true }).pipe(Effect.ignore)
+    const after = yield* Ref.get(told)
+    if ([...before].some(([id, found]) => !sameFiles(found, after.get(id) ?? []))) yield* announce(Images.getModelFiles)
+  }).pipe(Effect.repeat(Schedule.spaced("5 seconds")), Effect.forkScoped)
+
   const models = Effect.gen(function* () {
     const state = yield* connection.state
-    return describeModels(yield* gpuBytes, state._tag === "Connected" && state.hasGguf)
+    return describeModels(yield* connection.gpuBytes, state._tag === "Connected" && state.hasGguf)
   })
   const downloadedModels = Effect.gen(function* () {
     const inUse = yield* Effect.flatMap(workflows.list, Effect.forEach(({ id }) => Effect.option(workflows.get(id))))
@@ -64,7 +81,7 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
       usedBy: inUse.flatMap(Option.toArray).filter(({ draft }) => draft.files.some(file => file._tag === "Listed" && file.model === model.model && file.size === model.size)).map(({ name }) => name),
     }))
   })
-  return { workflows, runs, images, files, models, downloadedModels }
+  return { workflows, runs, images, files, modelFilesOf, models, downloadedModels }
 }))
 
 /** Makes edits the user asked for directly. */

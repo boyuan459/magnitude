@@ -2,11 +2,12 @@ import { createHash } from "node:crypto"
 import { statfs } from "node:fs/promises"
 import { FileSystem, HttpClient, Path } from "@effect/platform"
 import {
-  type ComfyError, type DownloadedModel, type DownloadFailure, ImageStorageFailed, ModelFile, ModelFileRefused, type ModelFileState, ModelSizeRef, type WorkflowDraft,
+  type ComfyError, type DownloadedModel, type DownloadFailure, ImageStorageFailed, type ModelFile, ModelFileRefused, type ModelFileState, ModelSizeRef, type WorkflowDraft,
 } from "@magnitudedev/acn-protocol"
 import { type ArtifactDownloadError, type ArtifactDownloadPolicy, downloadArtifact, partialDirectoryName } from "@magnitudedev/release"
 import { writeFileAtomic } from "@magnitudedev/utils/atomic-file"
-import { Effect, Fiber, Option, PubSub, Ref, Schema, type Scope, Stream, SubscriptionRef } from "effect"
+import { Effect, Fiber, Option, Ref, Schema, type Scope, Stream, SubscriptionRef } from "effect"
+import { announceChanges } from "./announce"
 import { type CatalogModel, fileNameOf, filesOf, findSize, type ModelSize } from "./catalog"
 import { inputSpecs, type KnownFiles } from "./check"
 import type { ComfyClient } from "./comfy-client"
@@ -51,10 +52,8 @@ type Downloaded = typeof Downloaded.Type
 type Transfer = Extract<ModelFileState, { _tag: "Downloading" | "Failed" }>
 
 export interface ModelFiles {
-  /** Every model file of a workflow and its state, now and whenever either changes. */
-  readonly watch: <E>(draft: Effect.Effect<WorkflowDraft, E>) => Stream.Stream<ReadonlyArray<ModelFile>, E>
-  /** Looks again now, rather than within a few seconds. */
-  readonly refresh: Effect.Effect<void>
+  /** Every model file of a workflow and its state at this moment. */
+  readonly state: (draft: WorkflowDraft) => Effect.Effect<ReadonlyArray<ModelFile>>
   /** Starts or continues a download. Does nothing when ComfyUI has the file. */
   readonly download: (ref: ModelSizeRef) => Effect.Effect<void, ModelFileRefused | ImageStorageFailed>
   /** Stops a download, keeping what has arrived. */
@@ -64,7 +63,6 @@ export interface ModelFiles {
   readonly remove: (ref: ModelSizeRef) => Effect.Effect<void, ModelFileRefused | ImageStorageFailed>
 }
 
-const sameFiles = Schema.equivalence(Schema.Array(ModelFile))
 const keyOf = ({ model, size }: ModelSizeRef) => `${model}/${size}`
 const failureOf = ({ phase }: ArtifactDownloadError): DownloadFailure => phase === "integrity" ? "Corrupt" : phase === "filesystem" ? "Disk" : "Network"
 
@@ -73,7 +71,8 @@ export const makeModelFiles = (options: {
   readonly directory: string
   readonly connection: ComfyConnection
   readonly catalog: ReadonlyArray<CatalogModel>
-  readonly onChange?: Effect.Effect<void>
+  /** Called when a download moves on, or a file comes or goes through Magnitude. */
+  readonly onChange: Effect.Effect<void>
   readonly hub?: string
   readonly freeBytes?: (folder: string) => Effect.Effect<number>
   readonly policy?: Partial<ArtifactDownloadPolicy>
@@ -86,11 +85,10 @@ export const makeModelFiles = (options: {
   const recordFile = path.join(options.directory, "downloads.json")
   const transfers = yield* SubscriptionRef.make<ReadonlyMap<string, Transfer>>(new Map())
   const fibers = yield* Ref.make<ReadonlyMap<string, Fiber.RuntimeFiber<void>>>(new Map())
-  const pokes = yield* PubSub.sliding<void>(1)
   const starting = yield* Effect.makeSemaphore(1)
   const recording = yield* Effect.makeSemaphore(1)
 
-  const poke = PubSub.publish(pokes, undefined).pipe(Effect.zipRight(options.onChange ?? Effect.void))
+  yield* announceChanges(transfers.changes, options.onChange).pipe(Effect.forkScoped)
   const refuse = (reason: ModelFileRefused["reason"]) => new ModelFileRefused({ reason })
   const storageFailed = (error: { readonly message: string }) => new ImageStorageFailed({ message: `Couldn’t use the record of downloaded models: ${error.message}` })
   const without = <T>(map: ReadonlyMap<string, T>, key: string) => new Map([...map].filter(([other]) => other !== key))
@@ -133,7 +131,7 @@ export const makeModelFiles = (options: {
   const stateOf = (draft: WorkflowDraft): Effect.Effect<ReadonlyArray<ModelFile>> => Effect.gen(function* () {
     const connected = yield* options.connection.client
     const located = Option.isNone(connected) ? Option.none() : yield* locateFiles(connected.value, draft, known).pipe(Effect.option)
-    const recommended = recommendedFor(draft, Option.map(yield* options.connection.gpu, ({ vramBytes }) => vramBytes), options.catalog)
+    const recommended = recommendedFor(draft, yield* options.connection.gpuBytes, options.catalog)
     const ours = yield* present.pipe(Effect.orElseSucceed(() => []))
     const folder = yield* options.connection.modelsFolder
     return yield* Effect.forEach(draft.files, file => Effect.gen(function* () {
@@ -209,22 +207,15 @@ export const makeModelFiles = (options: {
       Effect.onInterrupt(() => show(key, Option.none())),
       // Removes the hidden folder once nothing is left in it.
       Effect.ensuring(fs.readDirectory(staging).pipe(Effect.flatMap(left => left.length === 0 ? fs.remove(staging, { recursive: true }) : Effect.void), Effect.ignore)),
-      Effect.ensuring(Ref.update(fibers, map => without(map, key)).pipe(Effect.zipRight(poke))),
+      Effect.ensuring(Ref.update(fibers, map => without(map, key)).pipe(Effect.zipRight(options.onChange))),
       Effect.provide(context),
     )
   }
 
   return {
-    refresh: poke,
-    watch: draft => Stream.unwrapScoped(Effect.gen(function* () {
-      const poked = yield* Stream.fromPubSub(pokes, { scoped: true })
-      // Files also come and go without Magnitude.
-      const files = Stream.merge(poked, Stream.tick("5 seconds")).pipe(Stream.mapEffect(() => Effect.flatMap(draft, stateOf)))
-      return Stream.zipLatestWith(files, transfers.changes.pipe(Stream.throttle({ cost: () => 1, units: 1, duration: "200 millis", strategy: "shape" })), (files, transfers) =>
-        files.map((file): ModelFile => {
-          const transfer = file.state._tag === "Ready" ? undefined : Option.getOrUndefined(Option.map(file.listed, ref => transfers.get(keyOf(ref))))
-          return transfer === undefined ? file : { ...file, state: transfer }
-        })).pipe(Stream.changesWith(sameFiles))
+    state: draft => Effect.map(Effect.all([stateOf(draft), SubscriptionRef.get(transfers)]), ([files, transfers]) => files.map((file): ModelFile => {
+      const transfer = file.state._tag === "Ready" ? undefined : Option.getOrUndefined(Option.flatMapNullable(file.listed, ref => transfers.get(keyOf(ref))))
+      return transfer === undefined ? file : { ...file, state: transfer }
     })),
     download: ref => Effect.gen(function* () {
       const listed = findSize(ref.model, ref.size, options.catalog)
@@ -238,7 +229,7 @@ export const makeModelFiles = (options: {
       if ((yield* Ref.get(fibers)).has(keyOf(ref))) return
       const searched = yield* foldersFor(model.kind)
       const names = yield* Effect.forEach(searched, folder => fs.readDirectory(folder, { recursive: true }).pipe(Effect.orElseSucceed(() => [])))
-      if (Option.isSome(installedName(names.flat(), fileNameOf(size)))) return yield* poke
+      if (Option.isSome(installedName(names.flat(), fileNameOf(size)))) return yield* options.onChange
 
       const folder = yield* destinationFolder(model, state.modelsFolder.value.path)
       const cannotWrite = () => refuse({ _tag: "CannotWrite", path: folder })
@@ -271,7 +262,7 @@ export const makeModelFiles = (options: {
         yield* fs.remove(record.path).pipe(Effect.mapError(cannotWrite))
       }
       yield* updateRecords(records => records.filter(({ path }) => path !== record.path))
-      yield* poke
+      yield* options.onChange
     }),
   }
 })

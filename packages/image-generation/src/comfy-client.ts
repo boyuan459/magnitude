@@ -17,15 +17,19 @@ export const NodeDescription = Schema.Struct({
     optional: Schema.optionalWith(Inputs, { default: () => ({}) }),
   }),
   output: Schema.Array(Schema.Unknown),
-  output_node: Schema.optionalWith(Schema.Boolean, { default: () => false }),
+  output_node: Schema.optionalWith(Schema.Boolean, { nullable: true, default: () => false }),
   /** Whether the node calls a paid cloud service. */
-  api_node: Schema.optionalWith(Schema.Boolean, { default: () => false }),
-  display_name: Schema.optionalWith(Schema.String, { default: () => "" }),
-  description: Schema.optionalWith(Schema.String, { default: () => "" }),
+  api_node: Schema.optionalWith(Schema.Boolean, { nullable: true, default: () => false }),
+  display_name: Schema.optionalWith(Schema.String, { nullable: true, default: () => "" }),
+  description: Schema.optionalWith(Schema.String, { nullable: true, default: () => "" }),
 })
 export type NodeDescription = typeof NodeDescription.Type
 export const NodeDescriptions = Schema.Record({ key: Schema.String, value: NodeDescription })
 export type NodeDescriptions = typeof NodeDescriptions.Type
+const AnyDescriptions = Schema.Record({ key: Schema.String, value: Schema.Unknown })
+/** An add-on can describe its nodes in ways ComfyUI allows and Magnitude can't read. Those count as missing. */
+const readable = (nodes: typeof AnyDescriptions.Type): NodeDescriptions =>
+  Object.fromEntries(Object.entries(nodes).flatMap(([name, node]) => Option.toArray(Option.map(Schema.decodeUnknownOption(NodeDescription)(node), description => [name, description] as const))))
 
 const ModelFolder = Schema.Struct({ name: Schema.String, folders: Schema.Array(Schema.String) })
 export type ModelFolder = typeof ModelFolder.Type
@@ -130,8 +134,8 @@ export const makeComfyClient = (
   return {
     address,
     systemStats: get("/system_stats", SystemStats),
-    objectInfo: get("/object_info", NodeDescriptions),
-    nodeInfo: (classType) => get(`/object_info/${encodeURIComponent(classType)}`, NodeDescriptions).pipe(Effect.map(nodes => Option.fromNullable(nodes[classType]))),
+    objectInfo: get("/object_info", AnyDescriptions).pipe(Effect.map(readable)),
+    nodeInfo: (classType) => get(`/object_info/${encodeURIComponent(classType)}`, AnyDescriptions).pipe(Effect.map(nodes => Option.fromNullable(readable(nodes)[classType]))),
     modelFolders: call(HttpClientRequest.get(`${address}/experiment/models`), response => response.status === 404
       ? Effect.succeed(Option.none())
       : decoded(Schema.Array(ModelFolder))(response).pipe(Effect.map(Option.some))),

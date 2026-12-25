@@ -83,3 +83,9 @@ test("an input picture that isn't chosen yet doesn't make a workflow invalid", (
     settings: [...textToImage.settings, { _tag: "Image", id: "picture", label: "Picture", inputs: [{ node: "50", input: "image" }], value: null }],
   }))).toEqual([])
 })
+
+test("a missing loader is reported as a missing node, not as a wrong model", () => {
+  const { UNETLoader: _, ...without } = testNodes
+  const problems = Either.getOrThrow(Either.flip(checkWorkflow(textToImage, without, testFiles)))
+  expect(problems).toEqual([{ _tag: "UnknownNode", node: "28", classType: "UNETLoader" }])
+})

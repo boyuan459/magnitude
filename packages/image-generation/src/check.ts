@@ -155,6 +155,8 @@ export const checkWorkflow = (draft: WorkflowDraft, nodes: NodeDescriptions, kno
 
   for (const file of draft.files) {
     const spec = graph[file.at.node] && nodes[graph[file.at.node]!.class_type]
+    // A loader ComfyUI lacks is reported as an unknown node.
+    if (spec === undefined && Object.hasOwn(graph, file.at.node) && Option.isSome(fileValue(file, known))) continue
     if (Option.isNone(fileValue(file, known)) || spec === undefined || !inputSpecs(spec, {}).has(file.at.input)) {
       problems.push({ _tag: "UnknownFile", ...file.at, filename: file._tag === "Listed" ? `${file.model} (${file.size})` : file.filename })
       settled.add(at(file.at))

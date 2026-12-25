@@ -1,0 +1,59 @@
+import { formatStorageSize } from "@magnitudedev/client-common"
+import type { DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowView } from "@magnitudedev/sdk"
+import type { NoticeContent } from "../error-notice"
+
+/** Why an image can't be made now; nothing when it can. */
+export const generateBlocker = ({ connected, workflow, files }: {
+  connected: boolean
+  workflow: Pick<WorkflowView, "problems">
+  files: ReadonlyArray<ModelFile> | undefined
+}): string | undefined => {
+  if (!connected) return "Connect ComfyUI to generate"
+  if (workflow.problems[0] !== undefined) return workflow.problems[0]
+  if (files === undefined) return "Checking the models…"
+  const needed = files.filter(({ state }) => state._tag !== "Ready")
+  if (needed.length === 0) return undefined
+  const absent = needed.find(({ state }) => state._tag === "NotAvailable")
+  if (absent !== undefined) return `ComfyUI doesn’t have ${absent.filename}`
+  if (needed.some(({ state }) => state._tag === "NeedsAddOn")) return "Install the add-on this model size needs, or choose another size"
+  if (needed.every(({ state }) => state._tag === "Downloading")) return "Waiting for the models to download"
+  return `Download ${needed.length === 1 ? "1 model" : `${needed.length} models`} to generate`
+}
+
+export const runFailureNotice = (failure: RunFailure): NoticeContent => {
+  switch (failure._tag) {
+    case "OutOfMemory": return { title: "The graphics card ran out of memory", description: "Choose a smaller size or fewer images. A smaller model size also needs less memory." }
+    case "StoppedResponding": return { title: "ComfyUI stopped answering", description: "Check that it’s still running. If it finished the image, it will appear here once ComfyUI answers again." }
+    case "Lost": return { title: "ComfyUI lost this image", description: "It was restarted before the image was finished. Generate it again." }
+    case "Rejected": return { title: "ComfyUI refused the workflow", description: failure.reasons.join(" ") }
+    case "Failed": return { title: "The image couldn’t be made", description: failure.message }
+  }
+}
+
+export const runRefusedNotice = ({ reason }: ImageRunRefused): NoticeContent => {
+  switch (reason._tag) {
+    case "NotConnected": return { title: "ComfyUI isn’t answering", description: "Start ComfyUI, then generate again." }
+    case "AlreadyRunning": return { title: "An image is still being made", description: "Wait until it’s finished, or cancel it." }
+    case "NotReady": return { title: "Something is still missing", description: `ComfyUI doesn’t have ${reason.missing.join(", ")}.` }
+    case "Invalid": return { title: "ComfyUI can’t run this workflow", description: reason.reasons.join(" ") }
+  }
+}
+
+export const downloadNotice = (reason: ModelFileRefused["reason"]): NoticeContent => {
+  switch (reason._tag) {
+    case "NotConnected": return { title: "ComfyUI isn’t connected", description: "Connect it first, so Magnitude knows where its models go." }
+    case "RemoteComfyUI": return { title: "ComfyUI is on another computer", description: "Download the file there, into ComfyUI’s models folder." }
+    case "NoModelsFolder": return { title: "Where does ComfyUI keep its models?", description: "Choose the models folder in the ComfyUI details above." }
+    case "FolderNotSearched": return { title: "ComfyUI doesn’t look in this folder", description: `Choose the models folder ComfyUI uses instead of ${reason.path}.` }
+    case "NotEnoughSpace": return { title: "Not enough disk space", description: `The download needs ${formatStorageSize(reason.neededBytes)}, and ${formatStorageSize(reason.freeBytes)} is free.` }
+    case "CannotWrite": return { title: "The file couldn’t be changed", description: `Magnitude can’t write to ${reason.path}.` }
+    case "NotOurs": return { title: "The file wasn’t deleted", description: "It has changed since Magnitude downloaded it. Delete it yourself if you no longer need it." }
+    case "NotListed": return { title: "Magnitude doesn’t offer this model" }
+  }
+}
+
+export const downloadFailureText: Readonly<Record<DownloadFailure, string>> = {
+  Network: "The download was interrupted",
+  Disk: "Couldn’t write the file",
+  Corrupt: "The file arrived damaged and was discarded",
+}

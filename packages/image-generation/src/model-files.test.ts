@@ -6,7 +6,7 @@ import { basename, join } from "node:path"
 import { FetchHttpClient } from "@effect/platform"
 import { BunContext } from "@effect/platform-bun"
 import type { ModelFileState } from "@magnitudedev/acn-protocol"
-import { Effect, Layer, Option, Schema, type Scope, Stream } from "effect"
+import { Effect, Layer, Option, Schema, type Scope } from "effect"
 import type { CatalogModel } from "./catalog"
 import { NodeDescriptions } from "./comfy-client"
 import { makeComfyConnection } from "./connection"
@@ -69,12 +69,12 @@ const setup = (options: { hub: string; loader?: string; comfyFolder?: boolean; r
   yield* connection.connect(fake.address)
   yield* connection.setModelsFolder(models)
   const files = yield* makeModelFiles({
-    directory, connection, catalog: [listed(options.loader)], hub: options.hub,
+    directory, connection, catalog: [listed(options.loader)], hub: options.hub, onChange: Effect.void,
     freeBytes: () => Effect.succeed(options.remoteFree ?? 1e12),
     policy: { retryDelay: "10 millis", retryMaxDelay: "10 millis", retryWindow: "50 millis", stallTimeout: "5 seconds" },
   })
   const draft = { ...textToImage, files: textToImage.files.filter(({ id }) => id === "model") }
-  const state = Effect.map(files.watch(Effect.succeed(draft)).pipe(Stream.take(1), Stream.runHead), found => Option.getOrThrow(found)[0]!.state)
+  const state = Effect.map(files.state(draft), found => found[0]!.state)
   const until = (done: (state: ModelFileState) => boolean) => state.pipe(Effect.delay("10 millis"), Effect.repeat({ until: done }), Effect.timeout("4 seconds"))
   return { directory, models, kind, connection, files, draft, state, until }
 })
@@ -176,7 +176,7 @@ test("a size whose loader ComfyUI lacks needs its add-on, and an unlisted file i
   const { files, state, draft } = yield* setup({ hub: "http://127.0.0.1:1", loader: "LoaderFromAnAddOn" })
   expect(yield* state).toEqual({ _tag: "NeedsAddOn" })
   const own = { ...draft, files: [{ _tag: "LocalOnly" as const, id: "model", at: draft.files[0]!.at, filename: "own.safetensors" }] }
-  const [file] = Option.getOrThrow(yield* files.watch(Effect.succeed(own)).pipe(Stream.take(1), Stream.runHead))
+  const [file] = yield* files.state(own)
   expect(file).toMatchObject({ filename: "own.safetensors", listed: Option.none(), state: { _tag: "NotAvailable" } })
   expect(basename(file!.filename)).toBe(file!.filename)
 })))

@@ -97,3 +97,27 @@ test("a missing folder is refused, and resetting returns to the default address"
   expect(yield* Effect.flip(connection.setModelsFolder(join(root, "missing")))).toMatchObject({ _tag: "ComfyFolderUnusable", reason: "NotFound" })
   expect(yield* connection.reset).toEqual({ _tag: "NotConnected", address: "http://127.0.0.1:8188", reason: "NeverConnected" })
 })))
+
+test("connecting again announces new nodes even when the connection looks the same", () => run(Effect.gen(function* () {
+  const nodes: Record<string, unknown> = {}
+  const fake = yield* startFakeComfy({ nodes })
+  let announced = 0
+  const connection = yield* makeComfyConnection({ directory: directory(), onChange: Effect.sync(() => { announced++ }) })
+  yield* connection.connect(fake.address)
+  nodes.NewNode = { input: {}, output: [] }
+  const before = announced
+  yield* connection.connect(fake.address)
+  expect(announced).toBe(before + 1)
+  expect(Object.keys(Option.getOrThrow(yield* connection.nodes))).toEqual(["NewNode"])
+})))
+
+test("nodes without a display name, and ones that make no sense, don't stop the connection", () => run(Effect.gen(function* () {
+  // LatentAdd as ComfyUI 0.49.3 sends it.
+  const fake = yield* startFakeComfy({ nodes: {
+    LatentAdd: { input: { required: { samples1: ["LATENT"], samples2: ["LATENT"] } }, output: ["LATENT"], output_node: false, display_name: null, description: "" },
+    Broken: { input: "nothing", output: null },
+  } })
+  const connection = yield* makeComfyConnection({ directory: directory(), onChange: Effect.void })
+  expect(yield* connection.connect(fake.address)).toMatchObject({ _tag: "Connected" })
+  expect(Object.keys(Option.getOrThrow(yield* connection.nodes))).toEqual(["LatentAdd"])
+})))
