@@ -1,5 +1,6 @@
 import { ChatPage } from "./components/chat"
 import { ErrorBoundary } from "./components/error-boundary"
+import { DownloadedImageModels } from "./components/images/downloaded-models"
 import { ImagePage } from "./components/images/image-page"
 import { ErrorNotice, NoticeAction } from "./components/error-notice"
 import { RestartNotice, reachableAt, restartReason } from "./components/restart-notice"
@@ -220,6 +221,7 @@ function ModelsPage({ observation, occluded = false }: { observation: ServiceObs
         <>
           {!occluded && <PopularModelsPreloader />}
           <ModelsScreen onExplore={openExplore} onOpenFolders={() => setFoldersOpen(true)} />
+          <DownloadedImageModels />
         </>
       )}
     </div>
