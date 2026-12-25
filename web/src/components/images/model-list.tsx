@@ -36,7 +36,7 @@ function ModelAction({ file, page, isLocal, onDownload, onCancel }: { file: Mode
       {Math.floor(state.receivedBytes / state.totalBytes * 100)}%
       {ref !== undefined && <Button variant="outline" size="sm" onClick={() => onCancel(ref)}>Stop</Button>}
     </span>
-    case "NotAvailable": return <span className="text-xs text-orange-700 dark:text-orange-300">Not in ComfyUI</span>
+    case "NotAvailable": return <span className="text-xs text-orange-700 dark:text-orange-300">Not available here</span>
     case "NeedsAddOn": return <Outside href={GGUF_ADD_ON_PAGE}>Needs add-on</Outside>
   }
 }
@@ -47,7 +47,7 @@ function ModelRow({ file, models, isLocal, ...actions }: { file: ModelFile; mode
   const size = model?.sizes.find(({ id }) => id === ref?.size)
   const { state } = file
   const facts = [
-    ...(model === undefined ? ["Part of the imported workflow"] : [...Option.toArray(Option.map(model.released, released)), model.license]),
+    ...(model === undefined ? ["License unknown"] : [...Option.toArray(Option.map(model.released, released)), model.license]),
     ...(state._tag === "Ready" && state.differentVersion ? ["different version than listed"] : []),
   ]
   return <div data-model-row className="flex items-center gap-2.5 border-b border-slate-200 px-2.5 py-1.5 last:border-0 [@container_(max-height:27rem)]:py-0.5 dark:border-slate-750">

@@ -7,6 +7,7 @@ import { type ComfyConnectionState, type ImageRun, isRunActive, type WorkflowEdi
 import { ErrorNotice, NoticeAction, type NoticeContent } from "../error-notice"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
+import { ImportDialog } from "./import-dialog"
 import { downloadNotice, generateBlocker, runFailureNotice, runRefusedNotice } from "./messages"
 import { ModelListView } from "./model-list"
 import { PromptField, type SaveSetting, SettingFields } from "./setting-fields"
@@ -71,6 +72,10 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const undoing = useAtomValue(client.Images.UndoWorkflow)
   const reset = useAtomSet(client.Images.ResetWorkflow)
   const resetting = useAtomValue(client.Images.ResetWorkflow)
+  const rename = useAtomSet(client.Images.RenameWorkflow)
+  const renaming = useAtomValue(client.Images.RenameWorkflow)
+  const remove = useAtomSet(client.Images.DeleteWorkflow)
+  const removing = useAtomValue(client.Images.DeleteWorkflow)
   const start = useAtomSet(client.Images.StartImageRun)
   const starting = useAtomValue(client.Images.StartImageRun)
   const cancel = useAtomSet(client.Images.CancelImageRun)
@@ -81,6 +86,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const models = Option.getOrElse(Result.value(useAtomValue(client.Images.ListImageModels({})).result), () => [])
   const run = Option.flatMap(Result.value(useAtomValue(client.Images.GetImageRun({})).result), ({ run }) => run)
   const [choosing, setChoosing] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
   const [viewingAll, setViewingAll] = useState(false)
   // Generate waits for the last edit, so it never runs an older prompt.
   const saving = useRef<Promise<unknown>>(Promise.resolve())
@@ -96,7 +102,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     void last.then(() => start({ workflow: id }), () => {})
   }
 
-  const editRefusal = [editing, undoing, resetting].flatMap(result => Option.toArray(refusal(result)))[0]
+  const editRefusal = [editing, undoing, resetting, renaming, removing].flatMap(result => Option.toArray(refusal(result)))[0]
   const startRefusal = Option.getOrUndefined(refusal(starting))
   const downloadRefusal = Option.getOrUndefined(refusal(downloading))
   const notice: NoticeContent | undefined =
@@ -113,7 +119,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
     onDownload={({ model, size }) => download({ model, size })} onCancel={({ model, size }) => stop({ model, size })} onChooseSize={file => setChoosing(file.id)} />
   return <>
     <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={notice}
-      menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })} />}
+      menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })}
+        onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
       models={list(false)} onHide={onHide} onGenerate={generate} onSetting={(setting, value) => save({ _tag: "SetSetting", setting, value })}
       onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }} />
     <Dialog open={viewingAll} onOpenChange={setViewingAll}>
@@ -122,6 +129,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
         {list(true)}
       </DialogContent>
     </Dialog>
+    {importing && <ImportDialog onClose={() => setImporting(false)} onImported={imported => { setImporting(false); onSelect(imported) }} />}
     {chosen && chosenRef && chosenModel && <SizeDialog model={chosenModel} chosen={chosenRef.size} recommended={chosenRef.recommended} gpu={connected ? connection.gpu : Option.none()} onClose={() => setChoosing(null)}
       onChoose={size => { setChoosing(null); if (size !== chosenRef.size) void save({ _tag: "SetSize", file: chosen.id, size }).catch(() => {}) }} />}
   </>

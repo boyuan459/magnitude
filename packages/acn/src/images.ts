@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, type WorkflowId, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
+import { type DownloadedModel, type ImageModel, Images, type ImageStorageFailed, ModelFile, type WorkflowEdit, WorkflowId, WorkflowImportRefused, type WorkflowNotFound } from "@magnitudedev/acn-protocol"
 import {
-  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeComfyConnection, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, shippedNodes,
+  announceChanges, catalog, catalogFiles, type ComfyConnection, defaultWorkflows, describeEdits, describeModels, type ImageRuns, type ImageStore, makeComfyConnection, makeImageRuns, makeImageStore, makeModelFiles, makeWorkflowStore, type ModelFiles, readWorkflowFile, shippedNodes,
   withRecommendedSizes, type WorkflowStore,
 } from "@magnitudedev/image-generation"
-import { type Array as Arr, Context, Effect, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { type Array as Arr, Context, Effect, Either, Layer, Option, Ref, Schedule, Schema } from "effect"
 import { AcnChanges } from "./changes"
 
 /** Where the service keeps its image generation data. */
@@ -87,3 +88,11 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
 /** Makes edits the user asked for directly. */
 export const editAsUser = (workflows: WorkflowStore, id: WorkflowId, edits: Arr.NonEmptyReadonlyArray<WorkflowEdit>) =>
   Effect.flatMap(workflows.get(id), ({ draft }) => workflows.edit(id, edits, { author: "User", summary: describeEdits(draft, edits) }))
+
+/** Adds a workflow from a file the user chose. */
+export const importWorkflow = (connection: ComfyConnection, workflows: WorkflowStore, name: string, text: string) => Effect.gen(function* () {
+  const refused = (reason: WorkflowImportRefused["reason"]) => new WorkflowImportRefused({ reason })
+  const nodes = yield* Effect.flatMap(connection.nodes, Effect.mapError(() => refused({ _tag: "NeverConnected" })))
+  const draft = yield* Either.mapLeft(readWorkflowFile(text, nodes, catalog), refused)
+  return yield* workflows.add(WorkflowId.make(`imported-${randomUUID()}`), name, draft)
+})

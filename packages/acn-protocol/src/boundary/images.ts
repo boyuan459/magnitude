@@ -20,6 +20,8 @@ import {
   WorkflowEdit,
   WorkflowEditRefused,
   WorkflowId,
+  WorkflowImportRefused,
+  WorkflowName,
   WorkflowNotFound,
   WorkflowSummary,
   WorkflowView,
@@ -76,6 +78,16 @@ const EditWorkflow = Rpc.make("EditWorkflow", {
 const UndoWorkflow = Rpc.make("UndoWorkflow", { payload: workflow, success: WorkflowView, error: workflowErrors }).pipe(atMostOnce)
 /** Goes back to the workflow as it began. Undo brings the changes back. */
 const ResetWorkflow = Rpc.make("ResetWorkflow", { payload: workflow, success: WorkflowView, error: workflowErrors }).pipe(atMostOnce)
+
+/** Adds a workflow from a file in ComfyUI's API format, if ComfyUI can run it. */
+const ImportWorkflow = Rpc.make("ImportWorkflow", {
+  payload: Schema.Struct({ name: WorkflowName, text: Schema.String.pipe(Schema.maxLength(5_000_000)) }),
+  success: WorkflowView,
+  error: Schema.Union(WorkflowImportRefused, WorkflowEditRefused, ImageStorageFailed),
+}).pipe(atMostOnce)
+/** Only imported workflows can be renamed or deleted. */
+const RenameWorkflow = Rpc.make("RenameWorkflow", { payload: Schema.Struct({ id: WorkflowId, name: WorkflowName }), success: WorkflowView, error: workflowErrors }).pipe(atMostOnce)
+const DeleteWorkflow = Rpc.make("DeleteWorkflow", { payload: workflow, success: Schema.Struct({}), error: workflowErrors }).pipe(atMostOnce)
 
 const StartImageRun = Rpc.make("StartImageRun", {
   payload: Schema.Struct({ workflow: WorkflowId }),
@@ -137,6 +149,9 @@ export const Images = {
   editWorkflow: EditWorkflow,
   undoWorkflow: UndoWorkflow,
   resetWorkflow: ResetWorkflow,
+  importWorkflow: ImportWorkflow,
+  renameWorkflow: RenameWorkflow,
+  deleteWorkflow: DeleteWorkflow,
   startImageRun: StartImageRun,
   cancelImageRun: CancelImageRun,
   getImageRun: GetImageRun,

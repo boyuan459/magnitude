@@ -219,7 +219,9 @@
    "required": {
     "text": [
      "STRING",
-     {}
+     {
+      "multiline": true
+     }
     ],
     "clip": [
      "CLIP",

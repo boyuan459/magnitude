@@ -40,7 +40,7 @@ const panel = (options: { blocker?: string; run?: Option.Option<ImageRun> } = {}
 const list = (files: ReadonlyArray<ModelFile>, isLocal = true) => renderToStaticMarkup(
   <ModelListView files={files} models={[model]} isLocal={isLocal} onDownload={nothing} onCancel={nothing} onChooseSize={nothing} onViewAll={nothing} />)
 const menu = (view: WorkflowView) => renderToStaticMarkup(
-  <WorkflowMenuView workflow={view} workflows={[view]} onSelect={nothing} onUndo={nothing} onReset={nothing} />)
+  <WorkflowMenuView workflow={view} workflows={[view]} onSelect={nothing} onUndo={nothing} onReset={nothing} onImport={nothing} onRename={nothing} onDelete={nothing} />)
 const button = (html: string, text: string) => html.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*${text}`))?.[0] ?? ""
 
 describe("Create image", () => {
@@ -114,6 +114,8 @@ describe("model rows", () => {
     expect(looks[4]).toContain("Resume")
     expect(looks[5]).toContain("50%")
     expect(looks[8]).toContain("add-on")
+    expect(looks[7]).toContain("Not available here")
+    expect(list([{ ...file(ready), filename: "mine.safetensors", listed: Option.none() }])).toContain("License unknown")
   })
   it("link to the publisher when ComfyUI is on another computer", () => {
     const html = list([file(missing)], false)

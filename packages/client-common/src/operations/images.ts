@@ -19,6 +19,9 @@ const synchronizeWorkflow = (view: WorkflowView) => Effect.zipRight(
 const EditWorkflow = mutation(Rpcs.editWorkflow, (client) => client.images.editWorkflow, { synchronize: synchronizeWorkflow });
 const UndoWorkflow = mutation(Rpcs.undoWorkflow, (client) => client.images.undoWorkflow, { synchronize: synchronizeWorkflow });
 const ResetWorkflow = mutation(Rpcs.resetWorkflow, (client) => client.images.resetWorkflow, { synchronize: synchronizeWorkflow });
+const ImportWorkflow = mutation(Rpcs.importWorkflow, (client) => client.images.importWorkflow, { synchronize: synchronizeWorkflow });
+const RenameWorkflow = mutation(Rpcs.renameWorkflow, (client) => client.images.renameWorkflow, { synchronize: synchronizeWorkflow });
+const DeleteWorkflow = mutation(Rpcs.deleteWorkflow, (client) => client.images.deleteWorkflow, { synchronize: () => QueryClient.invalidate(ListWorkflows.match({})) });
 
 const StartImageRun = mutation(Rpcs.startImageRun, (client) => client.images.startImageRun);
 const CancelImageRun = mutation(Rpcs.cancelImageRun, (client) => client.images.cancelImageRun);
@@ -37,7 +40,7 @@ const DeleteModelFile = mutation(Rpcs.deleteModelFile, (client) => client.images
 
 export const Images = Group.make({
   GetComfyConnection, ConnectComfy, ResetComfyAddress, SetComfyModelsFolder,
-  ListWorkflows, GetWorkflow, EditWorkflow, UndoWorkflow, ResetWorkflow,
+  ListWorkflows, GetWorkflow, EditWorkflow, UndoWorkflow, ResetWorkflow, ImportWorkflow, RenameWorkflow, DeleteWorkflow,
   StartImageRun, CancelImageRun, GetImageRun, ListImages, GetImage, DeleteImage,
   ListImageModels, GetModelFiles, DownloadModelFile, CancelModelFile, ListDownloadedImageModels, DeleteModelFile,
 });

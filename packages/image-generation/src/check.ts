@@ -16,8 +16,8 @@ export interface RunValues {
   readonly images: Readonly<Record<string, string>>
 }
 
-const isLink = Schema.is(GraphLink)
-const MODEL_FILE = /\.(safetensors|sft|gguf|ckpt|pt|pt2|pth|bin|pkl)$/i
+export const isLink = Schema.is(GraphLink)
+export const MODEL_FILE = /\.(safetensors|sft|gguf|ckpt|pt|pt2|pth|bin|pkl)$/i
 
 export const settingInputs = (setting: WorkflowSetting): ReadonlyArray<InputRef> =>
   setting._tag === "Size" ? [...setting.width, ...setting.height] : setting.inputs

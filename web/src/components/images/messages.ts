@@ -1,5 +1,5 @@
 import { formatStorageSize } from "@magnitudedev/client-common"
-import type { DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowView } from "@magnitudedev/sdk"
+import type { DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
 import type { NoticeContent } from "../error-notice"
 
 /** Why an image can't be made now; nothing when it can. */
@@ -49,6 +49,16 @@ export const downloadNotice = (reason: ModelFileRefused["reason"]): NoticeConten
     case "CannotWrite": return { title: "The file couldn’t be changed", description: `Magnitude can’t write to ${reason.path}.` }
     case "NotOurs": return { title: "The file wasn’t deleted", description: "It has changed since Magnitude downloaded it. Delete it yourself if you no longer need it." }
     case "NotListed": return { title: "Magnitude doesn’t offer this model" }
+  }
+}
+
+export const importFaultNotice = (fault: WorkflowImportFault): NoticeContent => {
+  switch (fault._tag) {
+    case "NeverConnected": return { title: "Connect ComfyUI first", description: "Magnitude needs to know which nodes your ComfyUI has." }
+    case "OrdinaryFormat": return { title: "This file is in ComfyUI’s ordinary format", description: "Open the workflow in ComfyUI, choose File, then Export (API), and import that file." }
+    case "NotAWorkflow": return { title: "This isn’t a ComfyUI workflow", description: "Choose a JSON file that ComfyUI exported with File, then Export (API)." }
+    case "NoImageOutput": return { title: "This workflow doesn’t save a picture", description: "Add a Save Image node in ComfyUI, then export it again." }
+    case "UnsafeFileName": return { title: "This workflow was refused", description: `It loads ${fault.filename}, which is outside ComfyUI’s models folders.` }
   }
 }
 

@@ -176,6 +176,23 @@ export class WorkflowNotFound extends Schema.TaggedError<WorkflowNotFound>()("Wo
 /** The change would have made the workflow one ComfyUI can't run, so nothing was saved. */
 export class WorkflowEditRefused extends Schema.TaggedError<WorkflowEditRefused>()("WorkflowEditRefused", { reasons: Schema.Array(Schema.String) }) {}
 
+/** Why a file couldn't be read as a workflow. */
+export const WorkflowImportFault = Schema.Union(
+  /** Without ComfyUI's node descriptions, nothing in the file can be checked. */
+  Schema.TaggedStruct("NeverConnected", {}),
+  /** ComfyUI's saved format, which holds the editor's layout and can't be run. */
+  Schema.TaggedStruct("OrdinaryFormat", {}),
+  Schema.TaggedStruct("NotAWorkflow", {}),
+  Schema.TaggedStruct("NoImageOutput", {}),
+  /** The name points outside ComfyUI's model folders. */
+  Schema.TaggedStruct("UnsafeFileName", { filename: Schema.String }),
+)
+export type WorkflowImportFault = typeof WorkflowImportFault.Type
+export class WorkflowImportRefused extends Schema.TaggedError<WorkflowImportRefused>()("WorkflowImportRefused", { reason: WorkflowImportFault }) {}
+
+/** What the user calls an imported workflow. */
+export const WorkflowName = Schema.Trim.pipe(Schema.minLength(1), Schema.maxLength(80))
+
 /** Names a run, and the job in ComfyUI that does it. */
 export const ImageRunId = Schema.UUID.pipe(Schema.brand("ImageRunId"))
 export type ImageRunId = typeof ImageRunId.Type
