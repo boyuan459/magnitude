@@ -126,3 +126,110 @@ export const WorkflowProblem = Schema.Union(
   Schema.TaggedStruct("UnknownFile", { node: GraphNodeId, input: Schema.String, filename: Schema.String }),
 )
 export type WorkflowProblem = typeof WorkflowProblem.Type
+
+/** Names a stored workflow, and the file that holds it. */
+export const WorkflowId = Schema.String.pipe(Schema.pattern(/^[a-z0-9][a-z0-9-]{0,63}$/), Schema.brand("WorkflowId"))
+export type WorkflowId = typeof WorkflowId.Type
+
+/** A tested group of nodes that can be put just before a workflow's output. */
+export const WorkflowStepId = Schema.Literal("sharpen", "upscale")
+export type WorkflowStepId = typeof WorkflowStepId.Type
+
+export const WorkflowEdit = Schema.Union(
+  Schema.TaggedStruct("SetSetting", { setting: Schema.String, value: Schema.Unknown }),
+  Schema.TaggedStruct("SetSize", { file: Schema.String, size: Schema.String }),
+  Schema.TaggedStruct("SetModel", { file: Schema.String, model: Schema.String, size: Schema.String }),
+  Schema.TaggedStruct("AddStep", { step: WorkflowStepId }),
+  Schema.TaggedStruct("RemoveStep", { step: WorkflowStepId }),
+  Schema.TaggedStruct("AddNode", { node: GraphNodeId, classType: Schema.String, inputs: Schema.Record({ key: Schema.String, value: Schema.Unknown }) }),
+  Schema.TaggedStruct("RemoveNode", { node: GraphNodeId }),
+  Schema.TaggedStruct("SetInput", { node: GraphNodeId, input: Schema.String, value: Schema.Unknown }),
+  Schema.TaggedStruct("Connect", { from: GraphNodeId, output: Schema.Number, to: GraphNodeId, input: Schema.String }),
+  Schema.TaggedStruct("AddSetting", { setting: WorkflowSetting }),
+  Schema.TaggedStruct("RemoveSetting", { setting: Schema.String }),
+)
+export type WorkflowEdit = typeof WorkflowEdit.Type
+
+export const WorkflowAuthor = Schema.Literal("User", "Assistant")
+export type WorkflowAuthor = typeof WorkflowAuthor.Type
+
+export const WorkflowSummary = Schema.Struct({
+  id: WorkflowId,
+  name: Schema.String,
+  origin: Schema.Literal("Default", "Imported"),
+  /** Whether it differs from the workflow it began as. */
+  edited: Schema.Boolean,
+})
+export type WorkflowSummary = typeof WorkflowSummary.Type
+
+export const WorkflowView = Schema.Struct({
+  ...WorkflowSummary.fields,
+  draft: WorkflowDraft,
+  /** The change Undo would reverse. */
+  lastChange: Schema.OptionFromNullOr(Schema.Struct({ author: WorkflowAuthor, summary: Schema.String })),
+  /** Why the ComfyUI last connected can't run it; empty when it can. */
+  problems: Schema.Array(Schema.String),
+})
+export type WorkflowView = typeof WorkflowView.Type
+
+export class WorkflowNotFound extends Schema.TaggedError<WorkflowNotFound>()("WorkflowNotFound", { id: Schema.String }) {}
+/** The change would have made the workflow one ComfyUI can't run, so nothing was saved. */
+export class WorkflowEditRefused extends Schema.TaggedError<WorkflowEditRefused>()("WorkflowEditRefused", { reasons: Schema.Array(Schema.String) }) {}
+
+/** Names a run, and the job in ComfyUI that does it. */
+export const ImageRunId = Schema.UUID.pipe(Schema.brand("ImageRunId"))
+export type ImageRunId = typeof ImageRunId.Type
+/** Names a saved image, and the files that hold it. Newer images sort after older ones. */
+export const ImageId = Schema.String.pipe(Schema.pattern(/^[a-z0-9]{1,32}-[a-z0-9]{1,32}$/), Schema.brand("ImageId"))
+export type ImageId = typeof ImageId.Type
+
+export const RunFailure = Schema.Union(
+  Schema.TaggedStruct("OutOfMemory", {}),
+  /** ComfyUI stopped answering. If it finished the image, Magnitude saves it once ComfyUI answers again. */
+  Schema.TaggedStruct("StoppedResponding", {}),
+  /** ComfyUI restarted and no longer knows the run. */
+  Schema.TaggedStruct("Lost", {}),
+  Schema.TaggedStruct("Rejected", { reasons: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("Failed", { message: Schema.String }),
+)
+export type RunFailure = typeof RunFailure.Type
+
+export const RunState = Schema.Union(
+  /** Sent to ComfyUI, which may be busy with other work. */
+  Schema.TaggedStruct("Waiting", {}),
+  Schema.TaggedStruct("Running", { fraction: Schema.Number.pipe(Schema.between(0, 1)) }),
+  Schema.TaggedStruct("Saving", {}),
+  Schema.TaggedStruct("Finished", { images: Schema.Array(ImageId) }),
+  Schema.TaggedStruct("Failed", { failure: RunFailure }),
+  Schema.TaggedStruct("Cancelled", {}),
+)
+export type RunState = typeof RunState.Type
+export const ImageRun = Schema.Struct({ id: ImageRunId, workflow: WorkflowId, state: RunState })
+export type ImageRun = typeof ImageRun.Type
+export const isRunActive = (run: ImageRun): boolean => run.state._tag === "Waiting" || run.state._tag === "Running" || run.state._tag === "Saving"
+
+export class ImageRunRefused extends Schema.TaggedError<ImageRunRefused>()("ImageRunRefused", {
+  reason: Schema.Union(
+    Schema.TaggedStruct("NotConnected", {}),
+    Schema.TaggedStruct("AlreadyRunning", {}),
+    /** Model files or pictures the workflow still needs, by name. */
+    Schema.TaggedStruct("NotReady", { missing: Schema.Array(Schema.String) }),
+    Schema.TaggedStruct("Invalid", { reasons: Schema.Array(Schema.String) }),
+  ),
+}) {}
+
+export const GeneratedImage = Schema.Struct({
+  id: ImageId,
+  run: ImageRunId,
+  workflow: Schema.Struct({ id: WorkflowId, name: Schema.String }),
+  /** The workflow as it ran, so its settings can be used again. */
+  draft: WorkflowDraft,
+  seed: Schema.Number,
+  createdAt: Schema.Number,
+})
+export type GeneratedImage = typeof GeneratedImage.Type
+export const ImagePage = Schema.Struct({ images: Schema.Array(GeneratedImage), total: Schema.Number })
+export type ImagePage = typeof ImagePage.Type
+export const ImageContent = Schema.Struct({ mediaType: Schema.String, bytes: Schema.Uint8ArrayFromBase64 })
+export type ImageContent = typeof ImageContent.Type
+export class ImageNotFound extends Schema.TaggedError<ImageNotFound>()("ImageNotFound", { id: Schema.String }) {}

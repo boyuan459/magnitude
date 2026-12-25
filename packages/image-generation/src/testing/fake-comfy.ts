@@ -71,6 +71,10 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
           return bytes ? new Response(new Uint8Array(bytes), { headers: { "content-type": "image/png" } }) : new Response(null, { status: 404 })
         }
         const one = path.split("/")
+        if (one[1] === "object_info" && one[2]) {
+          const nodes = (options.nodes ?? {}) as Record<string, unknown>
+          return Response.json(one[2] in nodes ? { [one[2]]: nodes[one[2]] } : {})
+        }
         if (one[1] === "models" && one[2]) {
           const files = options.models?.[one[2]]
           return files ? Response.json(files) : new Response(null, { status: 404 })
@@ -89,6 +93,7 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
       address: `http://127.0.0.1:${server.port}`,
       requests,
       running,
+      history,
       send,
       /** Ends a run with these images, as ComfyUI's history would show it. */
       finish: (promptId: string, files: Readonly<Record<string, Uint8Array>>) => {

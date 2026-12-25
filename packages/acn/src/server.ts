@@ -1,6 +1,6 @@
 import { BunSqliteDriverLayer } from "@magnitudedev/storage/sqlite/bun"
 import { ChatInferenceLive } from "./chat/inference"
-import { makeImageConnectionLive } from "./images"
+import { makeImageConnectionLive, makeImageStudioLive } from "./images"
 import { ChatServiceLive } from "./chat/service"
 import { ChatModelDefaultsStoreLive } from "./chat/model-defaults"
 import {
@@ -323,7 +323,8 @@ const AcnServicesLayer = (dataDir: string) => {
     withChanges,
   )
   const withImageConnection = Layer.provideMerge(makeImageConnectionLive(dataDir), withHuggingFace)
-  const localServices = addLocalInferenceServices(withImageConnection, dataDir)
+  const withImageStudio = Layer.provideMerge(makeImageStudioLive(dataDir), withImageConnection)
+  const localServices = addLocalInferenceServices(withImageStudio, dataDir)
   const withSharedClient = Layer.provideMerge(SharedProviderClientLive, localServices)
   const withCatalog = Layer.provideMerge(ProviderModelCatalogLive, withSharedClient)
   const withUsage = Layer.provideMerge(Layer.merge(ServingUsageLive, InferenceActivityLive), withCatalog)

@@ -19,7 +19,7 @@ import { ServerSettings } from "../server-settings";
 import { AcnHarnessConnections } from "../harness-connections";
 import { AcnOwner, requestOwner, watchApplicationOwner } from "../application-owner";
 import { HuggingFaceAccount } from "../hugging-face-account";
-import { ImageConnection } from "../images";
+import { editAsUser, ImageConnection, ImageStudio } from "../images";
 
 /** Exhaustive server implementation of the composed ACN boundary. */
 export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
@@ -41,6 +41,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
     const owner = yield* AcnOwner;
     const huggingFace = yield* HuggingFaceAccount;
     const imageConnection = yield* ImageConnection;
+    const { workflows, runs: imageRuns, images } = yield* ImageStudio;
     const ownerRequest = (name: string, request: Parameters<typeof requestOwner>[0]) => observeRpcDefects(name, requestOwner(request).pipe(Effect.provideService(AcnOwner, owner)));
     // Observe programming defects without changing the Cause. Expected domain
     // failures stay typed, defects stay defects, and interruption is preserved.
@@ -78,6 +79,17 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       ConnectComfy: ({ address }) => observeRpcDefects("ConnectComfy", imageConnection.connect(address)),
       ResetComfyAddress: () => observeRpcDefects("ResetComfyAddress", imageConnection.reset),
       SetComfyModelsFolder: ({ path }) => observeRpcDefects("SetComfyModelsFolder", imageConnection.setModelsFolder(path).pipe(Effect.as({}))),
+      ListWorkflows: () => observeRpcDefects("ListWorkflows", workflows.list),
+      GetWorkflow: ({ id }) => observeRpcDefects("GetWorkflow", workflows.get(id)),
+      EditWorkflow: ({ id, edits }) => observeRpcDefects("EditWorkflow", editAsUser(workflows, id, edits)),
+      UndoWorkflow: ({ id }) => observeRpcDefects("UndoWorkflow", workflows.undo(id)),
+      ResetWorkflow: ({ id }) => observeRpcDefects("ResetWorkflow", workflows.reset(id)),
+      StartImageRun: ({ workflow }) => observeRpcDefects("StartImageRun", imageRuns.start(workflow)),
+      CancelImageRun: ({ run }) => observeRpcDefects("CancelImageRun", imageRuns.cancel(run).pipe(Effect.as({}))),
+      WatchImageRun: () => observeRpcStreamDefects("WatchImageRun", Stream.map(imageRuns.changes, run => ({ run }))),
+      ListImages: (page) => observeRpcDefects("ListImages", images.list(page)),
+      GetImage: ({ id }) => observeRpcDefects("GetImage", images.read(id)),
+      DeleteImage: ({ id }) => observeRpcDefects("DeleteImage", images.remove(id).pipe(Effect.as({}))),
 
       // Chats
       ListChats: ({ offset, limit }) => observeRpcDefects("ListChats", chats.list(offset, limit)),

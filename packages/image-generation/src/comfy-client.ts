@@ -73,6 +73,8 @@ export interface ComfyClient {
   readonly address: string
   readonly systemStats: Effect.Effect<SystemStats, ComfyError>
   readonly objectInfo: Effect.Effect<NodeDescriptions, ComfyError>
+  /** One kind of node as it is now, with the model files ComfyUI finds at this moment. */
+  readonly nodeInfo: (classType: string) => Effect.Effect<Option.Option<NodeDescription>, ComfyError>
   /** The folders searched for each kind of model; none when this ComfyUI doesn't report them. */
   readonly modelFolders: Effect.Effect<Option.Option<ReadonlyArray<ModelFolder>>, ComfyError>
   readonly models: (kind: string) => Effect.Effect<ReadonlyArray<string>, ComfyError>
@@ -129,6 +131,7 @@ export const makeComfyClient = (
     address,
     systemStats: get("/system_stats", SystemStats),
     objectInfo: get("/object_info", NodeDescriptions),
+    nodeInfo: (classType) => get(`/object_info/${encodeURIComponent(classType)}`, NodeDescriptions).pipe(Effect.map(nodes => Option.fromNullable(nodes[classType]))),
     modelFolders: call(HttpClientRequest.get(`${address}/experiment/models`), response => response.status === 404
       ? Effect.succeed(Option.none())
       : decoded(Schema.Array(ModelFolder))(response).pipe(Effect.map(Option.some))),
