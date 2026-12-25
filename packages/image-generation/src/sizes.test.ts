@@ -25,11 +25,11 @@ test("a size that needs an add-on is never recommended", () => {
   expect(needsAddOn.size).toBeGreaterThan(0)
   for (let vram = 1; vram <= 48; vram++) for (const [model, size] of Object.entries(recommend(vram * GiB))) expect(needsAddOn.has(`${model}/${size}`)).toBe(false)
 })
-test("measured memory decides when there is one", () => {
+test("a size is judged by the memory it needs", () => {
   const size = models[0]!.sizes[0]
+  expect(fitOf(size, 24 * GiB)).toBe("Fits")
   expect(fitOf(size, 16 * GiB)).toBe("Tight")
-  expect(fitOf({ ...size, vramBytes: 14 * GiB }, 16 * GiB)).toBe("Fits")
-  expect(fitOf({ ...size, vramBytes: 30 * GiB }, 16 * GiB)).toBe("TooLarge")
+  expect(fitOf(size, 8 * GiB)).toBe("TooLarge")
 })
 test("a shipped workflow takes the recommended sizes", () => {
   const sizes = (vram: number) => withRecommendedSizes(defaultWorkflows[0]!.draft, Option.some(vram)).files.map(file => file._tag === "Listed" ? file.size : null)

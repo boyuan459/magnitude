@@ -18,8 +18,6 @@ export interface ModelSize {
   readonly sha256: string
   /** The ComfyUI node that loads it. GGUF loaders come from an add-on. */
   readonly loader: string
-  /** Graphics memory a run was measured to need; null until measured. */
-  readonly vramBytes: number | null
 }
 
 export interface CatalogModel {
@@ -39,10 +37,10 @@ export interface CatalogModel {
   readonly sizes: readonly [ModelSize, ...ModelSize[]]
 }
 
-const zImage = { repository: "Comfy-Org/z_image_turbo", revision: "6fc90a3b1b653e935a0d175e260736de25b84df5", vramBytes: null } as const
-const klein = { repository: "black-forest-labs/FLUX.2-klein-4B-fp8", revision: "5b4408e59397a4a37ccb46afe426d8ed86379441", vramBytes: null } as const
-const kleinGguf = { repository: "unsloth/FLUX.2-klein-4B-GGUF", revision: "a09d5bb51ac4000ccd9643d10e9db3ed14200508", loader: GGUF_LOADER, vramBytes: null } as const
-const zImageGguf = { repository: "unsloth/Z-Image-Turbo-GGUF", revision: "b40f712c569ecfff42f2307dcc43399ae1d71318", loader: GGUF_LOADER, vramBytes: null } as const
+const zImage = { repository: "Comfy-Org/z_image_turbo", revision: "6fc90a3b1b653e935a0d175e260736de25b84df5" } as const
+const klein = { repository: "black-forest-labs/FLUX.2-klein-4B-fp8", revision: "5b4408e59397a4a37ccb46afe426d8ed86379441" } as const
+const kleinGguf = { repository: "unsloth/FLUX.2-klein-4B-GGUF", revision: "a09d5bb51ac4000ccd9643d10e9db3ed14200508", loader: GGUF_LOADER } as const
+const zImageGguf = { repository: "unsloth/Z-Image-Turbo-GGUF", revision: "b40f712c569ecfff42f2307dcc43399ae1d71318", loader: GGUF_LOADER } as const
 
 /**
  * Every model Magnitude offers. Licenses were read by hand, the original model's included when the files are a
@@ -92,14 +90,14 @@ export const catalog: ReadonlyArray<CatalogModel> = [
     id: "flux2-decoder", name: "FLUX.2 image decoder", tag: "Decoder", released: null, license: "Apache 2.0",
     maker: "Black Forest Labs", publisher: "Comfy-Org", description: "Turns the result into a picture", kind: "vae",
     sizes: [
-      { repository: "Comfy-Org/Flux-2-Klein-4B", revision: "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", vramBytes: null, id: "full", label: "Full", quality: "Best", loader: "VAELoader", path: "split_files/vae/flux2-vae.safetensors", bytes: 336211292, sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3" },
+      { repository: "Comfy-Org/Flux-2-Klein-4B", revision: "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", id: "full", label: "Full", quality: "Best", loader: "VAELoader", path: "split_files/vae/flux2-vae.safetensors", bytes: 336211292, sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3" },
     ],
   },
   {
     id: "real-esrgan-x4plus", name: "Real-ESRGAN x4plus", tag: "Upscaler", released: null, license: "BSD 3-Clause",
     maker: "Xintao Wang", publisher: "Comfy-Org", description: "Enlarges a picture and keeps it sharp", kind: "upscale_models",
     sizes: [
-      { repository: "Comfy-Org/Real-ESRGAN_repackaged", revision: "5fd49b7b278836f48af63ecd314d0f98ab336105", vramBytes: null, id: "full", label: "Full", quality: "Best", loader: "UpscaleModelLoader", path: "RealESRGAN_x4plus.safetensors", bytes: 66857836, sha256: "37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb" },
+      { repository: "Comfy-Org/Real-ESRGAN_repackaged", revision: "5fd49b7b278836f48af63ecd314d0f98ab336105", id: "full", label: "Full", quality: "Best", loader: "UpscaleModelLoader", path: "RealESRGAN_x4plus.safetensors", bytes: 66857836, sha256: "37f9a931c215f040aa6d50f711f2cb115f713c46df1d0d6469a8bd7bfe9a60bb" },
     ],
   },
 ]

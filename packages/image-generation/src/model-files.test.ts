@@ -27,7 +27,7 @@ const REF = { model: "z-image", size: "int8" }
 
 const listed = (loader = "UNETLoader"): CatalogModel => ({
   id: "z-image", name: "Z", tag: "Text to image", released: null, license: "Apache 2.0", maker: "m", publisher: "p", description: "d", kind: "diffusion_models",
-  sizes: [{ id: "int8", label: "Int8", quality: "Good", repository: "org/z", revision: "abc", path: `split/${NAME}`, bytes: content.length, sha256: sha(content), loader, vramBytes: null }],
+  sizes: [{ id: "int8", label: "Int8", quality: "Good", repository: "org/z", revision: "abc", path: `split/${NAME}`, bytes: content.length, sha256: sha(content), loader }],
 })
 
 /** Every file under a folder with its content's hash. */

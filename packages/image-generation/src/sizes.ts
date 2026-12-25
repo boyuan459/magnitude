@@ -6,8 +6,8 @@ const GiB = 1024 ** 3
 /** Assumed until ComfyUI reports a graphics card. */
 const COMMON_GPU_BYTES = 12 * GiB
 
-/** Graphics memory a size needs: measured, or else estimated from its file. */
-const memoryOf = ({ vramBytes, bytes }: ModelSize): number => vramBytes ?? bytes * 1.25 + 2 * GiB
+/** Graphics memory a size needs to run without pauses. Only an estimate: ComfyUI fills what is free, and moves parts of a model out when they don't fit. */
+const memoryOf = ({ bytes }: ModelSize): number => bytes * 1.25 + 2 * GiB
 
 export const fitOf = (size: ModelSize, gpuBytes: number): ModelFit => {
   const share = memoryOf(size) / gpuBytes
