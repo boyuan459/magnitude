@@ -22,6 +22,12 @@ export const generateBlocker = ({ connected, workflow, files }: {
   return `Download ${needed.length === 1 ? "1 model" : `${needed.length} models`} to generate`
 }
 
+/** Something that went wrong, known by what caused it, and how to say so. */
+export interface Problem { readonly cause: unknown; readonly notice: NoticeContent & { readonly fixable?: boolean } }
+
+/** The first problem the user hasn't dealt with, so an old one never hides a new one. */
+export const openProblem = (problems: ReadonlyArray<Problem>, dealtWith: ReadonlySet<unknown>): Problem | undefined => problems.find(({ cause }) => !dealtWith.has(cause))
+
 /** A notice, and whether changing the workflow could help. */
 interface RunNotice extends NoticeContent { readonly fixable: boolean }
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { Option } from "effect"
 import { type ImageModel, type ImageRun, ImageRunId, type ModelFile, type ModelFileState, WorkflowId, type WorkflowView } from "@magnitudedev/sdk"
 import { CreatePanelView } from "./create-panel"
-import { downloadNotice, generateBlocker, runFailureNotice } from "./messages"
+import { downloadNotice, generateBlocker, openProblem, runFailureNotice } from "./messages"
 import { ModelListView } from "./model-list"
 import { WorkflowMenuView } from "./workflow-menu"
 import { sizeChoices } from "./setting-fields"
@@ -36,7 +36,7 @@ const nothing = () => {}
 
 const panel = (options: { blocker?: string; run?: Option.Option<ImageRun> } = {}) => renderToStaticMarkup(
   <CreatePanelView workflow={workflow} blocker={options.blocker} run={options.run ?? Option.none()} notice={undefined} menu={null} models={null}
-    onHide={nothing} onSetting={() => Promise.resolve()} onGenerate={nothing} onCancel={nothing} />)
+    onHide={nothing} onSetting={() => Promise.resolve()} onGenerate={nothing} onCancel={nothing} onDismiss={nothing} />)
 const list = (files: ReadonlyArray<ModelFile>, isLocal = true) => renderToStaticMarkup(
   <ModelListView files={files} models={[model]} isLocal={isLocal} onDownload={nothing} onCancel={nothing} onChooseSize={nothing} onViewAll={nothing} />)
 const menu = (view: WorkflowView) => renderToStaticMarkup(
@@ -58,10 +58,17 @@ describe("Create image", () => {
     expect(html).toContain("Connect ComfyUI to generate")
     expect(button(panel(), "Generate")).not.toContain('disabled=""')
   })
+  it("shows the first problem that wasn't dealt with", () => {
+    const refused = {}, outOfMemory = {}
+    const problems = [{ cause: refused, notice: { title: "The download didn’t start" } }, { cause: outOfMemory, notice: { title: "Out of memory" } }]
+    expect(openProblem(problems, new Set())?.cause).toBe(refused)
+    expect(openProblem(problems, new Set([refused]))?.cause).toBe(outOfMemory)
+    expect(openProblem(problems, new Set([refused, outOfMemory]))).toBeUndefined()
+  })
   it("asks for a change when the workflow starts from a picture", () => {
     const picture: WorkflowView["draft"]["settings"][number] = { _tag: "Image", id: "picture", label: "Picture", inputs: [], value: null }
     const html = renderToStaticMarkup(<CreatePanelView workflow={{ ...workflow, draft: { ...workflow.draft, settings: [picture, ...workflow.draft.settings] } }} blocker={undefined} run={Option.none()} notice={undefined} menu={null} models={null}
-      onHide={nothing} onSetting={() => Promise.resolve()} onGenerate={nothing} onCancel={nothing} />)
+      onHide={nothing} onSetting={() => Promise.resolve()} onGenerate={nothing} onCancel={nothing} onDismiss={nothing} />)
     expect(html).toContain("Describe the change…")
     expect(panel()).toContain("Describe the image…")
   })

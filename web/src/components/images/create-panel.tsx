@@ -10,7 +10,7 @@ import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
 import { useAskAssistant } from "./assistant-window"
 import { ImportDialog } from "./import-dialog"
-import { downloadNotice, generateBlocker, runFailureNotice, runRefusedNotice } from "./messages"
+import { downloadNotice, generateBlocker, openProblem, type Problem, runFailureNotice, runRefusedNotice } from "./messages"
 import { ModelListView } from "./model-list"
 import { isPicture, PictureFields } from "./picture-field"
 import { PromptField, type SaveSetting, SettingFields, type SmallSetting } from "./setting-fields"
@@ -19,7 +19,7 @@ import { WorkflowMenuView } from "./workflow-menu"
 
 const isText = (setting: WorkflowSetting): setting is Extract<WorkflowSetting, { _tag: "Text" }> => setting._tag === "Text"
 
-export function CreatePanelView({ workflow, blocker, run, notice, menu, models, pictures, onHide, onSetting, onGenerate, onCancel, onFix }: {
+export function CreatePanelView({ workflow, blocker, run, notice, menu, models, pictures, onHide, onSetting, onGenerate, onCancel, onFix, onDismiss }: {
   workflow: WorkflowView
   /** Why Generate is off. */
   blocker: string | undefined
@@ -35,10 +35,9 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
   onCancel: () => void
   /** Has the assistant deal with the problem, when changing the workflow could help. */
   onFix?: () => void
+  onDismiss: () => void
 }) {
   const prompt = workflow.draft.settings.find(isText)
-  // Another problem shows again, and so does this one after the next try.
-  const [dismissed, setDismissed] = useState<string | null>(null)
   const active = Option.filter(run, isRunActive)
   const percent = Option.flatMap(active, ({ state }) => state._tag === "Running" ? Option.some(Math.floor(state.fraction * 100)) : Option.none())
   return <section aria-label="Create image" className="relative flex min-h-0 min-w-0 flex-[3_1_0] flex-col gap-2 overflow-hidden px-3.5 py-3 [container-type:size]">
@@ -51,22 +50,24 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
     {pictures}
     {prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} placeholder={workflow.draft.settings.some(isPicture) ? "Describe the change…" : undefined} onSave={onSetting} />}
     <SettingFields key={workflow.id} settings={workflow.draft.settings.filter((setting): setting is SmallSetting => setting !== prompt && !isPicture(setting))} onSave={onSetting} />
-    {notice && notice.title !== dismissed && <div className="shrink-0 rounded-lg bg-white [@container_(max-height:27rem)]:absolute [@container_(max-height:27rem)]:inset-x-3.5 [@container_(max-height:27rem)]:bottom-14 [@container_(max-height:27rem)]:shadow-md dark:bg-slate-900">
+    {notice && <div className="shrink-0 rounded-lg bg-white [@container_(max-height:27rem)]:absolute [@container_(max-height:27rem)]:inset-x-3.5 [@container_(max-height:27rem)]:bottom-14 [@container_(max-height:27rem)]:shadow-md dark:bg-slate-900">
       <ErrorNotice {...notice} actions={<>
-        {onFix && <NoticeAction onClick={() => { setDismissed(notice.title); onFix() }}>Ask the assistant to fix it</NoticeAction>}
-        <NoticeAction onClick={() => setDismissed(notice.title)}>Dismiss</NoticeAction>
+        {onFix && <NoticeAction onClick={onFix}>Ask the assistant to fix it</NoticeAction>}
+        <NoticeAction onClick={onDismiss}>Dismiss</NoticeAction>
       </>} />
     </div>}
     <div className="mt-auto flex shrink-0 flex-col gap-1">
       {blocker !== undefined && Option.isNone(active) && <p id="generate-blocker" className="truncate text-center text-xs text-slate-500 dark:text-slate-400" title={blocker}>{blocker}</p>}
       {Option.isSome(active)
         ? <Button variant="outline" size="lg" onClick={onCancel}>Cancel{Option.match(percent, { onNone: () => "", onSome: value => ` · ${value}%` })}</Button>
-        : <Button size="lg" disabled={blocker !== undefined} aria-describedby={blocker === undefined ? undefined : "generate-blocker"} onClick={() => { setDismissed(null); onGenerate() }}>Generate</Button>}
+        : <Button size="lg" disabled={blocker !== undefined} aria-describedby={blocker === undefined ? undefined : "generate-blocker"} onClick={onGenerate}>Generate</Button>}
     </div>
   </section>
 }
 
 const refusal = <E,>(result: Result.Result<unknown, E>): Option.Option<E> => Result.isFailure(result) ? Cause.failureOption(result.cause) : Option.none()
+const refusedProblem = <E,>(result: Result.Result<unknown, E>, notice: (error: E) => NoticeContent): ReadonlyArray<Problem> =>
+  Option.toArray(refusal(result)).map(error => ({ cause: error, notice: notice(error) }))
 
 export function CreatePanel({ workflow, workflows, connection, onSelect, onHide }: {
   workflow: WorkflowView
@@ -98,13 +99,24 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const run = Option.flatMap(Result.value(useAtomValue(client.Images.GetImageRun({})).result), ({ run }) => run)
   const ask = useAskAssistant(id)
   const [choosing, setChoosing] = useState<string | null>(null)
-  /** The refusal the user has answered, so the question closes at once. */
-  const [answered, setAnswered] = useState<unknown>(null)
+  /** What caused the problems the user has answered, dismissed or moved on from. */
+  const [dealtWith, setDealtWith] = useState<ReadonlySet<unknown>>(new Set())
+  const dealWith = (...causes: ReadonlyArray<unknown>) => setDealtWith(current => new Set([...current, ...causes]))
   const [importing, setImporting] = useState(false)
   const [viewingAll, setViewingAll] = useState(false)
+  const refusals = [
+    ...[editing, undoing, resetting, renaming, removing].flatMap(result => refusedProblem(result, error => ({ title: "The change wasn’t saved", description: error._tag === "WorkflowEditRefused" ? error.reasons.join(" ") : "Try again." }))),
+    ...refusedProblem(downloading, error => error._tag === "ModelFileRefused" ? downloadNotice(error.reason) : { title: "The download didn’t start", description: "Try again." }),
+    ...refusedProblem(starting, error => error._tag === "ImageRunRefused" ? runRefusedNotice(error) : { title: "The image couldn’t be made", description: "Try again." }),
+  ]
+  const startRefusal = Option.getOrUndefined(refusal(starting))
+  const chatIsBusy = startRefusal?._tag === "ImageRunRefused" && startRefusal.reason._tag === "ChatIsBusy"
+  /** What was refused before doesn't matter once the user does something else. */
+  const moveOn = () => dealWith(...refusals.map(({ cause }) => cause))
   // Generate waits for the last edit, so it never runs an older prompt.
   const saving = useRef<Promise<unknown>>(Promise.resolve())
   const save = (change: WorkflowEdit) => {
+    moveOn()
     const saved = edit({ id, edits: [change] })
     saving.current = saved
     saved.catch(() => {})
@@ -113,43 +125,41 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const saveSetting: SaveSetting = (setting, value) => save({ _tag: "SetSetting", setting, value })
   const pictures = workflow.draft.settings.filter(isPicture)
   const generate = (whenChatting: WhenChatting) => {
+    moveOn()
     const last = saving.current
     saving.current = Promise.resolve()
     void last.then(() => start({ workflow: id, whenChatting }), () => {})
   }
 
-  const editRefusal = [editing, undoing, resetting, renaming, removing].flatMap(result => Option.toArray(refusal(result)))[0]
-  const startRefusal = Option.getOrUndefined(refusal(starting))
-  const chatIsBusy = startRefusal?._tag === "ImageRunRefused" && startRefusal.reason._tag === "ChatIsBusy"
-  const downloadRefusal = Option.getOrUndefined(refusal(downloading))
   const connected = connection._tag === "Connected"
-  const notice: NoticeContent & { readonly fixable?: boolean } | undefined =
-    editRefusal !== undefined ? { title: "The change wasn’t saved", description: editRefusal._tag === "WorkflowEditRefused" ? editRefusal.reasons.join(" ") : "Try again." }
-    : downloadRefusal !== undefined ? downloadRefusal._tag === "ModelFileRefused" ? downloadNotice(downloadRefusal.reason) : { title: "The download didn’t start", description: "Try again." }
-    : startRefusal !== undefined && !chatIsBusy ? startRefusal._tag === "ImageRunRefused" ? runRefusedNotice(startRefusal) : { title: "The image couldn’t be made", description: "Try again." }
-    : connected && workflow.problems.length > 0 ? { title: "ComfyUI can’t run this workflow", description: workflow.problems.join(" "), fixable: true }
-    : Option.getOrUndefined(Option.flatMap(run, ({ state }) => state._tag === "Failed" ? Option.some(runFailureNotice(state.failure)) : Option.none()))
+  const problems: ReadonlyArray<Problem> = [
+    ...refusals.filter(({ cause }) => !chatIsBusy || cause !== startRefusal),
+    ...(connected && workflow.problems.length > 0 ? [{ cause: workflow.problems.join(" "), notice: { title: "ComfyUI can’t run this workflow", description: workflow.problems.join(" "), fixable: true } }] : []),
+    ...Option.toArray(run).flatMap(({ id, state }): ReadonlyArray<Problem> => state._tag === "Failed" ? [{ cause: `${id} ${state.failure._tag}`, notice: runFailureNotice(state.failure) }] : []),
+  ]
+  const problem = openProblem(problems, dealtWith)
 
   const chosen = files?.find(file => file.id === choosing)
   const chosenRef = chosen && Option.getOrUndefined(chosen.listed)
   const chosenModel = models.find(model => model.id === chosenRef?.model)
   const list = (all: boolean) => files && files.length > 0 && <ModelListView files={files} models={models} isLocal={!connected || connection.isLocal} all={all} onViewAll={() => setViewingAll(true)}
-    onDownload={({ model, size }) => download({ model, size })} onCancel={({ model, size }) => stop({ model, size })} onChooseSize={file => setChoosing(file.id)} />
+    onDownload={({ model, size }) => { moveOn(); download({ model, size }) }} onCancel={({ model, size }) => stop({ model, size })} onChooseSize={file => setChoosing(file.id)} />
   return <>
-    <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={notice}
-      menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })}
+    <CreatePanelView workflow={workflow} blocker={generateBlocker({ connected, workflow, files })} run={run} notice={problem?.notice}
+      menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => { moveOn(); undo({ id }) }} onReset={() => { moveOn(); reset({ id }) }}
         onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
       models={list(false)} pictures={pictures.length > 0 && <PictureFields settings={pictures} isLocal={!connected || connection.isLocal} onSave={saveSetting} />}
       onHide={onHide} onGenerate={() => generate("Ask")} onSetting={saveSetting}
       onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }}
-      onFix={notice?.fixable ? () => ask(`This workflow doesn’t work. Please fix it. ${notice.title}. ${notice.description ?? ""}`) : undefined} />
+      onDismiss={() => dealWith(problem?.cause)}
+      onFix={problem?.notice.fixable ? () => { dealWith(problem.cause); ask(`This workflow doesn’t work. Please fix it. ${problem.notice.title}. ${problem.notice.description ?? ""}`) } : undefined} />
     <Dialog open={viewingAll} onOpenChange={setViewingAll}>
       <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>{workflow.name}</DialogTitle></DialogHeader>
         {list(true)}
       </DialogContent>
     </Dialog>
-    <AlertDialog open={chatIsBusy && answered !== startRefusal} onOpenChange={open => { if (!open) setAnswered(startRefusal) }}>
+    <AlertDialog open={chatIsBusy && !dealtWith.has(startRefusal)} onOpenChange={open => { if (!open) dealWith(startRefusal) }}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Your chat model is busy</AlertDialogTitle>
@@ -157,8 +167,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="outline" onClick={() => { setAnswered(startRefusal); generate("Stop") }}>Stop it</AlertDialogAction>
-          <AlertDialogAction onClick={() => { setAnswered(startRefusal); generate("Wait") }}>Wait for it</AlertDialogAction>
+          <AlertDialogAction variant="outline" onClick={() => generate("Stop")}>Stop it</AlertDialogAction>
+          <AlertDialogAction onClick={() => generate("Wait")}>Wait for it</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
