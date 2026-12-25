@@ -8,6 +8,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog"
 import { Progress } from "../ui/progress"
+import { ASSISTANT_BUTTON_SPACE } from "./assistant-window"
 import { HistoryDialog } from "./history-dialog"
 
 /** The images made together with the newest one. */
@@ -49,6 +50,7 @@ export function ImagesPanelView({ images, total, selected, progress, notice, ear
         {total > images.length && <Button variant="link" size="unstyled" className="shrink-0 text-xs" onClick={onViewAll}>View all</Button>}
       </span>
     </div>
+    {notice && <ErrorNotice {...notice} className="shrink-0" />}
     {Option.isSome(progress) && <Progress aria-label="Image progress" value={progress.value * 100} className="shrink-0" />}
     {selected === undefined
       ? <div className="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">Your images will appear here</div>
@@ -60,7 +62,6 @@ export function ImagesPanelView({ images, total, selected, progress, notice, ear
         </div>}
         {actions}
       </>}
-    {notice && <ErrorNotice {...notice} className="shrink-0" />}
   </section>
 }
 
@@ -78,7 +79,7 @@ export function StoredImage({ image, className }: { image: GeneratedImage; class
 
 export function ImageActionsView({ source, filename, onReuse, onDelete }: { source: string | undefined; filename: string; onReuse: (() => void) | undefined; onDelete: () => void }) {
   const [asking, setAsking] = useState(false)
-  return <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+  return <div className={`flex min-h-9 shrink-0 flex-wrap content-center items-center gap-x-4 gap-y-1 ${ASSISTANT_BUTTON_SPACE}`}>
     <a href={source} download={filename} className="text-xs font-medium text-slate-850 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-200">Save</a>
     <Button variant="link" size="unstyled" className="text-xs" disabled={onReuse === undefined} onClick={onReuse}>Use these settings</Button>
     <Button variant="link" size="unstyled" className="text-xs" onClick={() => setAsking(true)}>Delete</Button>

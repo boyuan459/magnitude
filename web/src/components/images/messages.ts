@@ -1,5 +1,5 @@
 import { formatStorageSize } from "@magnitudedev/client-common"
-import type { DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
+import type { AssistantRefused, DownloadFailure, ImageRunRefused, ModelFile, ModelFileRefused, RunFailure, WorkflowImportFault, WorkflowView } from "@magnitudedev/sdk"
 import type { NoticeContent } from "../error-notice"
 
 /** Why an image can't be made now; nothing when it can. */
@@ -20,23 +20,34 @@ export const generateBlocker = ({ connected, workflow, files }: {
   return `Download ${needed.length === 1 ? "1 model" : `${needed.length} models`} to generate`
 }
 
-export const runFailureNotice = (failure: RunFailure): NoticeContent => {
+/** A notice, and whether changing the workflow could help. */
+interface RunNotice extends NoticeContent { readonly fixable: boolean }
+
+export const runFailureNotice = (failure: RunFailure): RunNotice => {
   switch (failure._tag) {
-    case "OutOfMemory": return { title: "The graphics card ran out of memory", description: "Choose a smaller size or fewer images. A smaller model size also needs less memory." }
-    case "StoppedResponding": return { title: "ComfyUI stopped answering", description: "Check that it’s still running. If it finished the image, it will appear here once ComfyUI answers again." }
-    case "Lost": return { title: "ComfyUI lost this image", description: "It was restarted before the image was finished. Generate it again." }
-    case "Rejected": return { title: "ComfyUI refused the workflow", description: failure.reasons.join(" ") }
-    case "Failed": return { title: "The image couldn’t be made", description: failure.message }
+    case "OutOfMemory": return { fixable: false, title: "The graphics card ran out of memory", description: "Choose a smaller size or fewer images. A smaller model size also needs less memory." }
+    case "StoppedResponding": return { fixable: false, title: "ComfyUI stopped answering", description: "Check that it’s still running. If it finished the image, it will appear here once ComfyUI answers again." }
+    case "Lost": return { fixable: false, title: "ComfyUI lost this image", description: "It was restarted before the image was finished. Generate it again." }
+    case "Rejected": return { fixable: true, title: "ComfyUI refused the workflow", description: failure.reasons.join(" ") }
+    case "Failed": return { fixable: true, title: "The image couldn’t be made", description: failure.message }
   }
 }
 
-export const runRefusedNotice = ({ reason }: ImageRunRefused): NoticeContent => {
+export const runRefusedNotice = ({ reason }: ImageRunRefused): RunNotice => {
   switch (reason._tag) {
-    case "NotConnected": return { title: "ComfyUI isn’t answering", description: "Start ComfyUI, then generate again." }
-    case "AlreadyRunning": return { title: "An image is still being made", description: "Wait until it’s finished, or cancel it." }
-    case "NotReady": return { title: "Something is still missing", description: `ComfyUI doesn’t have ${reason.missing.join(", ")}.` }
-    case "Invalid": return { title: "ComfyUI can’t run this workflow", description: reason.reasons.join(" ") }
-    case "ChatIsBusy": return { title: "Your chat model is busy", description: "Wait until it has answered, then generate again." }
+    case "NotConnected": return { fixable: false, title: "ComfyUI isn’t answering", description: "Start ComfyUI, then generate again." }
+    case "AlreadyRunning": return { fixable: false, title: "An image is still being made", description: "Wait until it’s finished, or cancel it." }
+    case "NotReady": return { fixable: false, title: "Something is still missing", description: `ComfyUI doesn’t have ${reason.missing.join(", ")}.` }
+    case "Invalid": return { fixable: true, title: "ComfyUI can’t run this workflow", description: reason.reasons.join(" ") }
+    case "ChatIsBusy": return { fixable: false, title: "Your chat model is busy", description: "Wait until it has answered, then generate again." }
+  }
+}
+
+export const assistantRefusalNotice = (reason: AssistantRefused["reason"]): NoticeContent => {
+  switch (reason) {
+    case "NoModel": return { title: "Choose a chat model first" }
+    case "ModelCannotUseTools": return { title: "This chat model can’t change workflows", description: "Choose another one." }
+    case "AlreadyAnswering": return { title: "The assistant is still answering", description: "Wait until it has finished, or stop it." }
   }
 }
 

@@ -8,6 +8,7 @@ import { ErrorNotice, NoticeAction, type NoticeContent } from "../error-notice"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui/alert-dialog"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog"
+import { useAskAssistant } from "./assistant-window"
 import { ImportDialog } from "./import-dialog"
 import { downloadNotice, generateBlocker, runFailureNotice, runRefusedNotice } from "./messages"
 import { ModelListView } from "./model-list"
@@ -17,7 +18,7 @@ import { WorkflowMenuView } from "./workflow-menu"
 
 const isText = (setting: WorkflowSetting): setting is Extract<WorkflowSetting, { _tag: "Text" }> => setting._tag === "Text"
 
-export function CreatePanelView({ workflow, blocker, run, notice, menu, models, onHide, onSetting, onGenerate, onCancel }: {
+export function CreatePanelView({ workflow, blocker, run, notice, menu, models, onHide, onSetting, onGenerate, onCancel, onFix }: {
   workflow: WorkflowView
   /** Why Generate is off. */
   blocker: string | undefined
@@ -29,6 +30,8 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
   onSetting: SaveSetting
   onGenerate: () => void
   onCancel: () => void
+  /** Has the assistant deal with the problem, when changing the workflow could help. */
+  onFix?: () => void
 }) {
   const prompt = workflow.draft.settings.find(isText)
   // Another problem shows again, and so does this one after the next try.
@@ -45,7 +48,10 @@ export function CreatePanelView({ workflow, blocker, run, notice, menu, models, 
     {prompt && <PromptField key={`${workflow.id}/${prompt.id}`} setting={prompt} onSave={onSetting} />}
     <SettingFields key={workflow.id} settings={workflow.draft.settings.filter(setting => setting !== prompt)} onSave={onSetting} />
     {notice && notice.title !== dismissed && <div className="shrink-0 rounded-lg bg-white [@container_(max-height:27rem)]:absolute [@container_(max-height:27rem)]:inset-x-3.5 [@container_(max-height:27rem)]:bottom-14 [@container_(max-height:27rem)]:shadow-md dark:bg-slate-900">
-      <ErrorNotice {...notice} actions={<NoticeAction onClick={() => setDismissed(notice.title)}>Dismiss</NoticeAction>} />
+      <ErrorNotice {...notice} actions={<>
+        {onFix && <NoticeAction onClick={() => { setDismissed(notice.title); onFix() }}>Ask the assistant to fix it</NoticeAction>}
+        <NoticeAction onClick={() => setDismissed(notice.title)}>Dismiss</NoticeAction>
+      </>} />
     </div>}
     <div className="mt-auto flex shrink-0 flex-col gap-1">
       {blocker !== undefined && Option.isNone(active) && <p id="generate-blocker" className="truncate text-center text-xs text-slate-500 dark:text-slate-400" title={blocker}>{blocker}</p>}
@@ -86,6 +92,7 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const files = Option.getOrUndefined(Result.value(useAtomValue(client.Images.GetModelFiles({ id })).result))?.files
   const models = Option.getOrElse(Result.value(useAtomValue(client.Images.ListImageModels({})).result), () => [])
   const run = Option.flatMap(Result.value(useAtomValue(client.Images.GetImageRun({})).result), ({ run }) => run)
+  const ask = useAskAssistant(id)
   const [choosing, setChoosing] = useState<string | null>(null)
   /** The refusal the user has answered, so the question closes at once. */
   const [answered, setAnswered] = useState<unknown>(null)
@@ -109,13 +116,14 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
   const startRefusal = Option.getOrUndefined(refusal(starting))
   const chatIsBusy = startRefusal?._tag === "ImageRunRefused" && startRefusal.reason._tag === "ChatIsBusy"
   const downloadRefusal = Option.getOrUndefined(refusal(downloading))
-  const notice: NoticeContent | undefined =
+  const connected = connection._tag === "Connected"
+  const notice: NoticeContent & { readonly fixable?: boolean } | undefined =
     editRefusal !== undefined ? { title: "The change wasn’t saved", description: editRefusal._tag === "WorkflowEditRefused" ? editRefusal.reasons.join(" ") : "Try again." }
     : downloadRefusal !== undefined ? downloadRefusal._tag === "ModelFileRefused" ? downloadNotice(downloadRefusal.reason) : { title: "The download didn’t start", description: "Try again." }
     : startRefusal !== undefined && !chatIsBusy ? startRefusal._tag === "ImageRunRefused" ? runRefusedNotice(startRefusal) : { title: "The image couldn’t be made", description: "Try again." }
+    : connected && workflow.problems.length > 0 ? { title: "ComfyUI can’t run this workflow", description: workflow.problems.join(" "), fixable: true }
     : Option.getOrUndefined(Option.flatMap(run, ({ state }) => state._tag === "Failed" ? Option.some(runFailureNotice(state.failure)) : Option.none()))
 
-  const connected = connection._tag === "Connected"
   const chosen = files?.find(file => file.id === choosing)
   const chosenRef = chosen && Option.getOrUndefined(chosen.listed)
   const chosenModel = models.find(model => model.id === chosenRef?.model)
@@ -126,7 +134,8 @@ export function CreatePanel({ workflow, workflows, connection, onSelect, onHide 
       menu={<WorkflowMenuView workflow={workflow} workflows={workflows} onSelect={onSelect} onUndo={() => undo({ id })} onReset={() => reset({ id })}
         onImport={() => setImporting(true)} onRename={name => rename({ id, name })} onDelete={() => remove({ id })} />}
       models={list(false)} onHide={onHide} onGenerate={() => generate("Ask")} onSetting={(setting, value) => save({ _tag: "SetSetting", setting, value })}
-      onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }} />
+      onCancel={() => { if (Option.isSome(run)) cancel({ run: run.value.id }) }}
+      onFix={notice?.fixable ? () => ask(`This workflow doesn’t work. Please fix it. ${notice.title}. ${notice.description ?? ""}`) : undefined} />
     <Dialog open={viewingAll} onOpenChange={setViewingAll}>
       <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>{workflow.name}</DialogTitle></DialogHeader>

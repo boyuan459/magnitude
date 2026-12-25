@@ -6,6 +6,7 @@ import type { ComfyConnectionState, WorkflowId, WorkflowSummary } from "@magnitu
 import { ErrorNotice } from "../error-notice"
 import { SkeletonLine } from "../page-skeletons"
 import { Button } from "../ui/button"
+import { Assistant } from "./assistant-window"
 import { ComfyPanel } from "./comfy-panel"
 import { CreatePanel } from "./create-panel"
 import { ImagesPanel } from "./images-panel"
@@ -34,7 +35,7 @@ export function ImagePage() {
   const [hidden, setHidden] = useAtom(createHidden)
   // A deleted workflow gives way to the first.
   const current = workflows.find(({ id }) => id === chosen) ?? workflows[0]
-  return <div className="flex h-full min-h-0 flex-col overflow-hidden">
+  return <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
     <h1 className="sr-only">Image</h1>
     {Result.isSuccess(connection) ? <>
       <ComfyPanel state={connection.value} />
@@ -44,6 +45,7 @@ export function ImagePage() {
           : current && <Create id={current.id} workflows={workflows} connection={connection.value} onSelect={choose} onHide={() => setHidden(true)} />}
         <ImagesPanel onSelectWorkflow={id => { choose(id); setHidden(false) }} />
       </div>
+      {current && <Assistant id={current.id} name={current.name} />}
     </>
       : Result.isFailure(connection) ? <ErrorNotice className="m-4" title="Couldn’t read the ComfyUI connection" description="Restart Magnitude, then try again." />
       : <Loading />}
