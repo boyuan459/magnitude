@@ -12,8 +12,8 @@ import { randomUUID } from "node:crypto"
 const temporaryName = (path: Path.Path, file: string) =>
   path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${randomUUID()}.tmp`)
 
-/** Replace a user-owned configuration file without exposing partial contents. */
-export const writeFileAtomic = (file: string, contents: string) => Effect.gen(function* () {
+/** Replace a user-owned file without exposing partial contents. */
+export const writeFileAtomic = (file: string, contents: string | Uint8Array) => Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
@@ -26,7 +26,7 @@ export const writeFileAtomic = (file: string, contents: string) => Effect.gen(fu
   // The original, kept aside while the replacement lands, is a real file: a name outside the
   // temporary convention, so no sweep removes the only copy a crash between the renames leaves.
   const backup = `${target}.${process.pid}.${randomUUID()}.bak`
-  yield* fs.writeFileString(temporary, contents, { mode: 0o600 })
+  yield* fs.writeFile(temporary, typeof contents === "string" ? new TextEncoder().encode(contents) : contents, { mode: 0o600 })
   yield* fs.rename(temporary, target).pipe(
     Effect.catchAll((replacementError) => Effect.gen(function* () {
       // Windows cannot rename over an existing file. Keep the original until

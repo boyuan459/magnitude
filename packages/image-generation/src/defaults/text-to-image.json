@@ -1,0 +1,196 @@
+{
+ "graph": {
+  "3": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "11",
+     0
+    ],
+    "positive": [
+     "27",
+     0
+    ],
+    "negative": [
+     "33",
+     0
+    ],
+    "latent_image": [
+     "13",
+     0
+    ],
+    "steps": 8,
+    "cfg": 1,
+    "sampler_name": "res_multistep",
+    "scheduler": "simple",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "3",
+     0
+    ],
+    "vae": [
+     "29",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "Magnitude"
+   }
+  },
+  "11": {
+   "class_type": "ModelSamplingAuraFlow",
+   "inputs": {
+    "model": [
+     "28",
+     0
+    ],
+    "shift": 3
+   }
+  },
+  "13": {
+   "class_type": "EmptySD3LatentImage",
+   "inputs": {}
+  },
+  "27": {
+   "class_type": "CLIPTextEncode",
+   "inputs": {
+    "clip": [
+     "30",
+     0
+    ]
+   }
+  },
+  "28": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "weight_dtype": "default"
+   }
+  },
+  "29": {
+   "class_type": "VAELoader",
+   "inputs": {}
+  },
+  "30": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "type": "lumina2"
+   }
+  },
+  "33": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "27",
+     0
+    ]
+   }
+  }
+ },
+ "settings": [
+  {
+   "_tag": "Text",
+   "id": "prompt",
+   "label": "Prompt",
+   "inputs": [
+    {
+     "node": "27",
+     "input": "text"
+    }
+   ],
+   "value": ""
+  },
+  {
+   "_tag": "Size",
+   "id": "size",
+   "label": "Size",
+   "width": [
+    {
+     "node": "13",
+     "input": "width"
+    }
+   ],
+   "height": [
+    {
+     "node": "13",
+     "input": "height"
+    }
+   ],
+   "value": {
+    "width": 1024,
+    "height": 1024
+   }
+  },
+  {
+   "_tag": "Number",
+   "id": "count",
+   "label": "Images",
+   "inputs": [
+    {
+     "node": "13",
+     "input": "batch_size"
+    }
+   ],
+   "min": 1,
+   "max": 8,
+   "step": 1,
+   "value": 1
+  },
+  {
+   "_tag": "Seed",
+   "id": "seed",
+   "label": "Seed",
+   "inputs": [
+    {
+     "node": "3",
+     "input": "seed"
+    }
+   ],
+   "value": null
+  }
+ ],
+ "files": [
+  {
+   "_tag": "Listed",
+   "id": "model",
+   "at": {
+    "node": "28",
+    "input": "unet_name"
+   },
+   "model": "z-image-turbo",
+   "size": "int8"
+  },
+  {
+   "_tag": "Listed",
+   "id": "encoder",
+   "at": {
+    "node": "30",
+    "input": "clip_name"
+   },
+   "model": "qwen3-4b",
+   "size": "fp8"
+  },
+  {
+   "_tag": "Listed",
+   "id": "decoder",
+   "at": {
+    "node": "29",
+    "input": "vae_name"
+   },
+   "model": "flux-decoder",
+   "size": "full"
+  }
+ ],
+ "output": "9"
+}

@@ -1,10 +1,10 @@
 import { Schema } from "effect"
 import { HuggingFaceArtifactSelectorSchema, HuggingFaceRepositoryIdSchema } from "@magnitudedev/sdk/desktop-host"
 
-export const ApplicationPage = Schema.Literal("models", "chat", "connections", "usage", "settings")
+export const ApplicationPage = Schema.Literal("models", "image", "chat", "connections", "usage", "settings")
 export type ApplicationPage = typeof ApplicationPage.Type
 /** The pages shown in the main area; the others open Settings over it. */
-export type MainPage = Extract<ApplicationPage, "chat" | "models" | "connections">
+export type MainPage = Extract<ApplicationPage, "chat" | "models" | "image" | "connections">
 /** A message raised outside the renderer, shown in the app while its window exists. */
 export const HostNotice = Schema.Struct({ title: Schema.String, description: Schema.String })
 export type HostNotice = typeof HostNotice.Type

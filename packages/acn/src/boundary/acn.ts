@@ -19,6 +19,8 @@ import { ServerSettings } from "../server-settings";
 import { AcnHarnessConnections } from "../harness-connections";
 import { AcnOwner, requestOwner, watchApplicationOwner } from "../application-owner";
 import { HuggingFaceAccount } from "../hugging-face-account";
+import { ImageConnection } from "../image-connection";
+import { editAsUser, importWorkflow, ImageStudio } from "../images";
 
 /** Exhaustive server implementation of the composed ACN boundary. */
 export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
@@ -39,6 +41,8 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
     const harnessConnections = yield* AcnHarnessConnections;
     const owner = yield* AcnOwner;
     const huggingFace = yield* HuggingFaceAccount;
+    const imageConnection = yield* ImageConnection;
+    const { workflows, runs: imageRuns, images, pictures, files: modelFiles, modelFilesOf, models: imageModels, downloadedModels, assistant } = yield* ImageStudio;
     const ownerRequest = (name: string, request: Parameters<typeof requestOwner>[0]) => observeRpcDefects(name, requestOwner(request).pipe(Effect.provideService(AcnOwner, owner)));
     // Observe programming defects without changing the Cause. Expected domain
     // failures stay typed, defects stay defects, and interruption is preserved.
@@ -71,6 +75,40 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       );
 
     return {
+      // Images
+      GetComfyConnection: () => observeRpcDefects("GetComfyConnection", imageConnection.state),
+      ConnectComfy: ({ address }) => observeRpcDefects("ConnectComfy", imageConnection.connect(address)),
+      ResetComfyAddress: () => observeRpcDefects("ResetComfyAddress", imageConnection.reset),
+      SetComfyModelsFolder: ({ path }) => observeRpcDefects("SetComfyModelsFolder", imageConnection.setModelsFolder(path).pipe(Effect.as({}))),
+      ListWorkflows: () => observeRpcDefects("ListWorkflows", workflows.list),
+      GetWorkflow: ({ id }) => observeRpcDefects("GetWorkflow", workflows.get(id)),
+      EditWorkflow: ({ id, edits }) => observeRpcDefects("EditWorkflow", editAsUser(workflows, id, edits)),
+      UndoWorkflow: ({ id }) => observeRpcDefects("UndoWorkflow", workflows.undo(id)),
+      ResetWorkflow: ({ id }) => observeRpcDefects("ResetWorkflow", workflows.reset(id)),
+      ImportWorkflow: ({ name, text }) => observeRpcDefects("ImportWorkflow", importWorkflow(imageConnection, workflows, name, text)),
+      RenameWorkflow: ({ id, name }) => observeRpcDefects("RenameWorkflow", workflows.rename(id, name)),
+      DeleteWorkflow: ({ id }) => observeRpcDefects("DeleteWorkflow", workflows.remove(id).pipe(Effect.zipRight(assistant.forget(id)), Effect.as({}))),
+      StartImageRun: ({ workflow, whenChatting }) => observeRpcDefects("StartImageRun", imageRuns.start(workflow, whenChatting)),
+      CancelImageRun: ({ run }) => observeRpcDefects("CancelImageRun", imageRuns.cancel(run).pipe(Effect.as({}))),
+      GetImageRun: () => observeRpcDefects("GetImageRun", Effect.map(imageRuns.current, run => ({ run }))),
+      ListImages: (page) => observeRpcDefects("ListImages", images.list(page)),
+      GetImage: ({ id }) => observeRpcDefects("GetImage", images.read(id)),
+      DeleteImage: ({ id }) => observeRpcDefects("DeleteImage", images.remove(id).pipe(Effect.as({}))),
+      AddPicture: ({ from }) => observeRpcDefects("AddPicture", (from._tag === "File" ? Effect.succeed(from.bytes) : Effect.map(images.read(from.id), ({ bytes }) => bytes)).pipe(
+        Effect.flatMap(pictures.add), Effect.map(id => ({ id })))),
+      GetPicture: ({ id }) => observeRpcDefects("GetPicture", pictures.read(id)),
+      ListImageModels: () => observeRpcDefects("ListImageModels", imageModels),
+      GetModelFiles: ({ id }) => observeRpcDefects("GetModelFiles", Effect.map(modelFilesOf(id), files => ({ files }))),
+      DownloadModelFile: (ref) => observeRpcDefects("DownloadModelFile", modelFiles.download(ref).pipe(Effect.as({}))),
+      CancelModelFile: (ref) => observeRpcDefects("CancelModelFile", modelFiles.cancel(ref).pipe(Effect.as({}))),
+      ListDownloadedImageModels: () => observeRpcDefects("ListDownloadedImageModels", downloadedModels),
+      DeleteModelFile: (ref) => observeRpcDefects("DeleteModelFile", modelFiles.remove(ref).pipe(Effect.as({}))),
+      SendAssistantMessage: ({ id, text }) => observeRpcDefects("SendAssistantMessage", assistant.send(id, text).pipe(Effect.as({}))),
+      StopAssistant: ({ id }) => observeRpcDefects("StopAssistant", assistant.stop(id).pipe(Effect.as({}))),
+      GetAssistantConversation: ({ id }) => observeRpcDefects("GetAssistantConversation", assistant.conversation(id)),
+      GetAssistantModels: () => observeRpcDefects("GetAssistantModels", assistant.models),
+      SetAssistantModel: ({ model }) => observeRpcDefects("SetAssistantModel", assistant.setModel(model).pipe(Effect.as({}))),
+
       // Chats
       ListChats: ({ offset, limit }) => observeRpcDefects("ListChats", chats.list(offset, limit)),
       StartChat: (payload) => observeRpcDefects("StartChat", chats.start(payload)),

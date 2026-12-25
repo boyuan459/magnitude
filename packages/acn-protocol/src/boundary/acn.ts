@@ -7,6 +7,7 @@ import { Connections } from "./connections"
 import { Application } from "./application"
 import { HuggingFace } from "./hugging-face"
 import { Chat } from "./chat"
+import { Images } from "./images"
 
 export const MagnitudeRpcs = {
   chat: Chat,
@@ -17,6 +18,7 @@ export const MagnitudeRpcs = {
   connections: Connections,
   application: Application,
   huggingFace: HuggingFace,
+  images: Images,
 }
 export const AcnRpcGroup = rpcGroup(MagnitudeRpcs)
 
@@ -28,6 +30,7 @@ export const RemoteMagnitudeRpcs = {
   chat: Chat,
   connection: Connection,
   models: Models,
+  images: Images,
   changes: Changes,
   configuration: {
     getModelStorage: Configuration.getModelStorage,

@@ -1,4 +1,5 @@
-import { Effect, Fiber, Option, Schema, SubscriptionRef } from "effect"
+import { Layer, Effect, Fiber, Option, Schema, SubscriptionRef } from "effect"
+import { FreeGpuGate } from "./gpu-gate.test-support"
 import { describe, expect, it } from "vitest"
 import { IcnClient, IcnInstances } from "@magnitudedev/icn"
 import { ModelInstancesSnapshot } from "@magnitudedev/icn-protocol/schemas"
@@ -96,7 +97,7 @@ it("retries active and slot Stop against the exact stopping instance", async () 
     yield* commands.stopActiveModel
     yield* commands.stopSlot(PRIMARY_SLOT_ID)
   }).pipe(
-    Effect.provide(ModelCommandsLive),
+    Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
     Effect.provideService(CustomModelCommands, customCommands),
     Effect.provideService(LocalModels, localModels),
     Effect.provideService(IcnInstances, { get: Effect.succeed(snapshot) } as never),
@@ -119,7 +120,7 @@ it("stops a model named by any ID form, and refuses one that isn't on this compu
     const commands = yield* ModelCommands
     return yield* commands.stopModel(model as ModelId)
   }).pipe(
-    Effect.provide(ModelCommandsLive),
+    Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
     Effect.provideService(CustomModelCommands, customCommands),
     Effect.provideService(LocalModels, { state: Effect.succeed({
       models: [
@@ -157,7 +158,7 @@ it("stops a running model before removing it, and removes an idle model without 
     const commands = yield* ModelCommands
     yield* commands.remove(Schema.decodeUnknownSync(ModelIdSchema)(model))
   }).pipe(
-    Effect.provide(ModelCommandsLive),
+    Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
     Effect.provideService(CustomModelCommands, customCommands),
     Effect.provideService(LocalModels, localModels),
     Effect.provideService(IcnInstances, { get: Effect.succeed(snapshot) } as never),
@@ -185,7 +186,7 @@ it("canonicalizes and delegates sync, downloadPart, cancelSync, and acknowledgeS
     yield* commands.acknowledgeSyncFailure(MODEL_A as ModelId)
     return { synced, part }
   }).pipe(
-    Effect.provide(ModelCommandsLive),
+    Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
     Effect.provideService(CustomModelCommands, customCommands),
     Effect.provideService(LocalModels, localModels),
     Effect.provideService(IcnInstances, { get: Effect.succeed({ revision: 1, instances: [] }) } as never),
@@ -210,7 +211,7 @@ describe("load acknowledgement", () => {
       Effect.runPromise(Effect.scoped(ModelCommands.pipe(
         Effect.flatMap(use),
         Effect.either,
-        Effect.provide(ModelCommandsLive),
+        Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
         Effect.provideService(CustomModelCommands, customCommands),
         Effect.provideService(LocalModels, localModels),
         Effect.provideService(IcnInstances, { get: SubscriptionRef.get(instances), changes: instances.changes } as never),
@@ -355,7 +356,7 @@ describe("load acknowledgement", () => {
       yield* Effect.yieldNow()
       return { resA, resB, resC, interruptedBeforeScopeClose: [...interrupted] }
     }).pipe(
-      Effect.provide(ModelCommandsLive),
+      Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
       Effect.provideService(CustomModelCommands, customCommands),
       Effect.provideService(LocalModels, multiLocalModels),
       Effect.provideService(IcnInstances, { get: SubscriptionRef.get(instances), changes: instances.changes, refresh: Effect.void } as never),
@@ -481,7 +482,7 @@ describe("load acknowledgement", () => {
       yield* Effect.yieldNow()
       return { bOutcome, stopB2, b2Outcome, aOutcome, interruptedBeforeScopeClose: [...interrupted] }
     }).pipe(
-      Effect.provide(ModelCommandsLive),
+      Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
       Effect.provideService(CustomModelCommands, customCommands),
       Effect.provideService(LocalModels, multiLocalModels),
       Effect.provideService(IcnInstances, {

@@ -24,6 +24,7 @@
     "@magnitudedev/harness-connections": "workspace:*",
     "@magnitudedev/icn": "workspace:*",
     "@magnitudedev/icn-protocol": "workspace:*",
+    "@magnitudedev/image-generation": "workspace:*",
     "@magnitudedev/providers": "workspace:*",
     "@magnitudedev/release": "workspace:*",
     "@magnitudedev/ripgrep": "workspace:*",

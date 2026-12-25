@@ -1,0 +1,25 @@
+{
+  "name": "@magnitudedev/image-generation",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform": "^0.96.0",
+    "@magnitudedev/acn-protocol": "workspace:*",
+    "@magnitudedev/ai": "workspace:*",
+    "@magnitudedev/harness": "workspace:*",
+    "@magnitudedev/release": "workspace:*",
+    "@magnitudedev/utils": "workspace:*",
+    "effect": "^3.21.2"
+  },
+  "devDependencies": {
+    "@effect/platform-bun": "^0.90.0",
+    "@types/bun": "1.3.14"
+  }
+}

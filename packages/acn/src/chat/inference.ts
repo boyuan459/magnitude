@@ -1,5 +1,6 @@
 import { Context, Data, Effect, Layer, Option, Stream } from "effect"
 import { IcnClient, type IcnClientService } from "@magnitudedev/icn"
+import { GpuGate } from "../gpu-gate"
 import * as Native from "@magnitudedev/icn-protocol/schemas"
 import { type ResponseFailure, ServableModelsUnavailable } from "@magnitudedev/acn-protocol"
 
@@ -59,18 +60,19 @@ export const ChatInferenceLive = Layer.effect(
   ChatInference,
   Effect.gen(function* () {
     const client = yield* IcnClient
+    const gate = yield* GpuGate
     return ChatInference.of({
       models: client.inference.listServableModels({}).pipe(
         Effect.mapError((error) => new ServableModelsUnavailable({ message: inferenceFailed(error).error.message }))
       ),
       generate: (request) =>
-        Stream.unwrap(
+        Stream.unwrapScoped(Effect.zipRight(gate.chat,
           client.chat
             .createChatCompletion({
               payload: request,
               headers: { "Magnitude-Include-Progress": Option.some(true) },
             })
-            .pipe(Effect.map((response) => response.events))
+            .pipe(Effect.map((response) => response.events)))
         ).pipe(Stream.mapError(inferenceFailed)),
     })
   })

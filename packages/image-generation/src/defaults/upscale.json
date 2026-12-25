@@ -1,0 +1,103 @@
+{
+ "graph": {
+  "1": {
+   "class_type": "LoadImage",
+   "inputs": {}
+  },
+  "2": {
+   "class_type": "UpscaleModelLoader",
+   "inputs": {}
+  },
+  "3": {
+   "class_type": "ImageUpscaleWithModel",
+   "inputs": {
+    "upscale_model": [
+     "2",
+     0
+    ],
+    "image": [
+     "1",
+     0
+    ]
+   }
+  },
+  "4": {
+   "class_type": "ImageScaleBy",
+   "inputs": {
+    "image": [
+     "1",
+     0
+    ],
+    "upscale_method": "bilinear"
+   }
+  },
+  "5": {
+   "class_type": "ResizeImageMaskNode",
+   "inputs": {
+    "input": [
+     "3",
+     0
+    ],
+    "resize_type": "match size",
+    "resize_type.match": [
+     "4",
+     0
+    ],
+    "resize_type.crop": "disabled",
+    "scale_method": "lanczos"
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "5",
+     0
+    ],
+    "filename_prefix": "Magnitude"
+   }
+  }
+ },
+ "settings": [
+  {
+   "_tag": "Image",
+   "id": "picture",
+   "label": "Picture",
+   "inputs": [
+    {
+     "node": "1",
+     "input": "image"
+    }
+   ],
+   "value": null
+  },
+  {
+   "_tag": "Number",
+   "id": "amount",
+   "label": "Times larger",
+   "inputs": [
+    {
+     "node": "4",
+     "input": "scale_by"
+    }
+   ],
+   "min": 2,
+   "max": 4,
+   "step": 1,
+   "value": 2
+  }
+ ],
+ "files": [
+  {
+   "_tag": "Listed",
+   "id": "upscaler",
+   "at": {
+    "node": "2",
+    "input": "model_name"
+   },
+   "model": "real-esrgan-x4plus",
+   "size": "full"
+  }
+ ],
+ "output": "9"
+}

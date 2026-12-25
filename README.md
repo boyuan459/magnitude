@@ -83,6 +83,14 @@ Any GGUF model from Hugging Face in a supported family, including fine-tunes and
 
 One click connects Pi, OpenCode, Hermes, OpenClaw, Codex, Claude Code, Oh My Pi, and Cline. Anything else works through the OpenAI-compatible API.
 
+### Can it make images?
+
+Yes, together with [ComfyUI](https://www.comfy.org), a separate program that you install yourself. Connect it on the **Image** page to make a picture from text, edit one, or upscale one. Magnitude downloads the models, looks after the workflows, and lets a chat model on your computer change them for you.
+
+- **Models:** Magnitude offers only image models under open licenses (Apache 2.0, MIT, BSD or CC0) that need no account. They come straight from Hugging Face into ComfyUI's own folders; Magnitude doesn't host them. Each model's license is shown next to its name. An imported workflow can use other files you already have, and their licenses are yours to check.
+- **Your pictures:** You are responsible for what you make and how you use it. Follow each model's license and the law where you live, and get permission before you use pictures of real people or other people's work.
+- **Notices:** Two of the included workflows are adapted from Comfy Org's templates, under the [MIT License](web/public/licenses/image-workflows.txt).
+
 ### Will streaming wear out my SSD or slow down my computer?
 
 No. Streaming model weights from your SSD is strictly read-only, so it causes zero flash wear. Magnitude also uses direct uncached reads instead of OS disk swap, and dynamically shrinks KV memory when sessions go idle so your computer stays responsive.

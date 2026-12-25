@@ -1,4 +1,5 @@
-import { Effect, Either, Option, Schema, Stream } from "effect"
+import { Layer, Effect, Either, Option, Schema, Stream } from "effect"
+import { FreeGpuGate } from "./gpu-gate.test-support"
 import { expect, it } from "vitest"
 import { IcnClient, IcnInstances } from "@magnitudedev/icn"
 import { ModelIdSchema, ModelVersionNotRunnable } from "@magnitudedev/acn-protocol"
@@ -31,7 +32,7 @@ it("refuses to load a model the engine can't run, with its reasons", async () =>
     return yield* commands.loadModel(Schema.decodeUnknownSync(ModelIdSchema)(model))
   }).pipe(
     Effect.either,
-    Effect.provide(ModelCommandsLive),
+    Effect.provide(Layer.provide(ModelCommandsLive, FreeGpuGate)),
     Effect.provideService(CustomModelCommands, {} as never),
     Effect.provideService(LocalModels, localModels),
     Effect.provideService(IcnInstances, { get: Effect.succeed({ revision: 0, instances: [] }), changes: Stream.never } as never),
