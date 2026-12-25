@@ -125,6 +125,8 @@ export const WorkflowProblem = Schema.Union(
   Schema.TaggedStruct("MissingInput", { node: GraphNodeId, input: Schema.String }),
   Schema.TaggedStruct("BadValue", { node: GraphNodeId, input: Schema.String, expected: Schema.String }),
   Schema.TaggedStruct("BadConnection", { node: GraphNodeId, input: Schema.String, detail: Schema.String }),
+  /** Its models weren't made to work together. */
+  Schema.TaggedStruct("Mismatch", { node: GraphNodeId, input: Schema.String, detail: Schema.String }),
   Schema.TaggedStruct("Loop", { node: GraphNodeId }),
   Schema.TaggedStruct("NoImageOutput", {}),
   Schema.TaggedStruct("BrokenSetting", { setting: Schema.String, detail: Schema.String }),

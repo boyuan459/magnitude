@@ -61,7 +61,7 @@ test("history is none until a run ends, then lists its images or its error", () 
   fake.finish(ID, { "a.png": new Uint8Array([1, 2]) })
   expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Succeeded", images: [{ filename: "a.png", subfolder: "", type: "output" }] }))
   fake.fail(ID, "torch.OutOfMemoryError", "Allocation on device")
-  expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Failed", exceptionType: "torch.OutOfMemoryError", message: "Allocation on device" }))
+  expect(yield* client.history(ID)).toEqual(Option.some({ _tag: "Failed", exceptionType: "torch.OutOfMemoryError", message: "KSampler: Allocation on device" }))
 })))
 
 test("fetches an image's bytes", () => withFake({}, (client, fake) => Effect.gen(function* () {

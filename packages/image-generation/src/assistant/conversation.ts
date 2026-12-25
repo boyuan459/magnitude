@@ -1,5 +1,5 @@
 import { FileSystem, type HttpClient, Path } from "@effect/platform"
-import { type AssistantModel, type AssistantModels, AssistantRefused, type ImageModel, ImageStorageFailed, WorkflowConversation, type WorkflowId, WorkflowMessage, type WorkflowNotFound, type WorkflowView } from "@magnitudedev/acn-protocol"
+import { type AssistantModel, type AssistantModels, AssistantRefused, type ImageModel, ImageStorageFailed, WorkflowConversation, type WorkflowDraft, type WorkflowId, WorkflowMessage, type WorkflowNotFound, type WorkflowView } from "@magnitudedev/acn-protocol"
 import { type BaseCallOptions, type BoundModel, type Message, Prompt, type StreamStartFailure, type TerminalMessage } from "@magnitudedev/ai"
 import { createHarness, createToolResultFormatter, type HarnessEvent, type LiveTurn, type TurnOutcome } from "@magnitudedev/harness"
 import { writeFileAtomic } from "@magnitudedev/utils/atomic-file"
@@ -43,11 +43,6 @@ const Saved = Schema.Array(WorkflowMessage)
 const Choice = Schema.Struct({ model: Schema.String })
 
 const joined = (...parts: ReadonlyArray<string>) => parts.filter(part => part.trim() !== "").join("\n\n")
-const said = (text: string): Message => ({ _tag: "UserMessage", parts: [{ _tag: "TextPart", text }] })
-const remembered = (message: WorkflowMessage): Message => message._tag === "User" ? said(message.text) : {
-  _tag: "AssistantMessage", reasoning: Option.none(), toolCalls: Option.none(),
-  text: Option.some(joined(message.text, message.changes.length === 0 ? "(No changes were made.)" : `(Changes made: ${message.changes.join("; ")}.)`)),
-}
 const failed = (message: string): Answer["end"] => ({ _tag: "Failed", message })
 
 /** How a turn that isn't followed by another ended. */
@@ -72,6 +67,8 @@ export const makeImageAssistant = (options: {
   readonly workflows: WorkflowStore
   readonly nodes: Effect.Effect<NodeDescriptions>
   readonly files: KnownFiles
+  /** Names of the model files a workflow needs that aren't downloaded. */
+  readonly missing: (draft: WorkflowDraft) => Effect.Effect<ReadonlyArray<string>>
   readonly models: Effect.Effect<ReadonlyArray<ImageModel>>
   readonly chat: AssistantChat
   readonly onChange: Effect.Effect<void>
@@ -112,11 +109,11 @@ export const makeImageAssistant = (options: {
   const answer = (id: WorkflowId, model: string, earlier: ReadonlyArray<WorkflowMessage>, request: string, view: WorkflowView): Effect.Effect<Answer["end"], StreamStartFailure> => Effect.gen(function* () {
     yield* chat.turn
     const progress = yield* Ref.make<Progress>({ changes: [], refusals: [] })
-    const toolkit = makeAssistantToolkit({ id, workflows, nodes: options.nodes, files: options.files, progress })
+    const toolkit = makeAssistantToolkit({ id, workflows, nodes: options.nodes, files: options.files, missing: options.missing, progress })
     const harness = createHarness({ model: yield* chat.bind(model), toolkit })
     const format = createToolResultFormatter(toolkit)
-    const messages: Message[] = [...earlier.slice(-REMEMBERED).map(remembered)]
-    let last: TerminalMessage = { _tag: "UserMessage", parts: [{ _tag: "TextPart", text: requestWith(request, view, yield* options.models) }] }
+    const messages: Message[] = []
+    let last: TerminalMessage = { _tag: "UserMessage", parts: [{ _tag: "TextPart", text: requestWith(request, view, yield* options.models, earlier.slice(-REMEMBERED)) }] }
 
     for (let turns = 0; turns < MAX_TURNS; turns++) {
       const { text: before = "" } = (yield* SubscriptionRef.get(live)).get(id) ?? {}

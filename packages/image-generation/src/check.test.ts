@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
 import type { ApiGraph, WorkflowDraft } from "@magnitudedev/acn-protocol"
 import { Either } from "effect"
+import { catalogFiles } from "./catalog"
 import { checkWorkflow, fillGraph } from "./check"
+import { defaultWorkflows, shippedNodes } from "./defaults"
 import { testFiles, testNodes, textToImage } from "./testing/text-to-image"
 
 const problems = (draft: WorkflowDraft) => Either.match(checkWorkflow(draft, testNodes, testFiles), { onLeft: found => found, onRight: () => [] })
@@ -88,4 +90,23 @@ test("a missing loader is reported as a missing node, not as a wrong model", () 
   const { UNETLoader: _, ...without } = testNodes
   const problems = Either.getOrThrow(Either.flip(checkWorkflow(textToImage, without, testFiles)))
   expect(problems).toEqual([{ _tag: "UnknownNode", node: "28", classType: "UNETLoader" }])
+})
+
+test("a model needs the decoder and the kind of text encoder made for it", () => {
+  const image = defaultWorkflows.find(({ id }) => id === "text-to-image")!.draft
+  const using = (models: Readonly<Record<string, readonly [string, string]>>, graph = image.graph): WorkflowDraft => ({
+    ...image, graph, files: image.files.map(file => { const other = models[file.id]; return other && file._tag === "Listed" ? { ...file, model: other[0], size: other[1] } : file }),
+  })
+  const found = (draft: WorkflowDraft) => Either.match(checkWorkflow(draft, shippedNodes, catalogFiles), { onLeft: found => found, onRight: () => [] })
+  expect(found(using({ decoder: ["flux2-decoder", "full"] }))).toEqual([
+    { _tag: "Mismatch", node: "29", input: "vae_name", detail: "z-image-turbo only works with flux-decoder, not with flux2-decoder." },
+  ])
+  const klein = using({ model: ["flux2-klein-4b", "fp8"], decoder: ["flux2-decoder", "full"] })
+  expect(found(klein)).toMatchObject([{ _tag: "Mismatch", node: "30", input: "type" }])
+  expect(found({ ...klein, graph: { ...klein.graph, "30": { class_type: "CLIPLoader", inputs: { type: "flux2" } } } })).toEqual([])
+})
+test("a decoder Magnitude doesn’t know may be the right one", () => {
+  const image = defaultWorkflows.find(({ id }) => id === "text-to-image")!.draft
+  const files = image.files.map(file => file.id === "decoder" ? { _tag: "LocalOnly" as const, id: file.id, at: file.at, filename: "mine.safetensors" } : file)
+  expect(Either.isRight(checkWorkflow({ ...image, files }, shippedNodes, catalogFiles))).toBe(true)
 })

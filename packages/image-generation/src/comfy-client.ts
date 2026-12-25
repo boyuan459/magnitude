@@ -41,7 +41,7 @@ const HistoryEntry = Schema.Struct({
   outputs: Schema.Record({ key: Schema.String, value: Schema.Struct({ images: Schema.optionalWith(Schema.Array(ComfyFile), { default: () => [] }) }) }),
   status: Schema.Struct({ status_str: Schema.String, messages: Schema.Array(Schema.Tuple(Schema.String, Schema.Unknown)) }),
 })
-const ExecutionError = Schema.Struct({ exception_type: Schema.String, exception_message: Schema.String })
+const ExecutionError = Schema.Struct({ exception_type: Schema.String, exception_message: Schema.String, node_type: Schema.String })
 
 /** How a run ended. */
 export type RunOutcome =
@@ -173,7 +173,7 @@ export const makeComfyClient = (
         )
         return Option.match(error, {
           onNone: () => ({ _tag: "Failed", exceptionType: "", message: "" }),
-          onSome: ({ exception_type, exception_message }) => ({ _tag: "Failed", exceptionType: exception_type, message: exception_message }),
+          onSome: ({ exception_type, exception_message, node_type }) => ({ _tag: "Failed", exceptionType: exception_type, message: `${node_type}: ${exception_message}` }),
         })
       })),
     ),

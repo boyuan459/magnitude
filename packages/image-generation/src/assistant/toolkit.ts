@@ -82,6 +82,7 @@ export const makeAssistantToolkit = (options: {
   readonly workflows: WorkflowStore
   readonly nodes: Effect.Effect<NodeDescriptions>
   readonly files: KnownFiles
+  readonly missing: (draft: WorkflowDraft) => Effect.Effect<ReadonlyArray<string>>
   readonly progress: Ref.Ref<Progress>
 }) => {
   const change = (plan: (draft: WorkflowDraft, nodes: NodeDescriptions) => Either.Either<ReadonlyArray<WorkflowEdit>, string>): Effect.Effect<string> => Effect.gen(function* () {
@@ -93,7 +94,8 @@ export const makeAssistantToolkit = (options: {
     if (isDeepStrictEqual(after, draft)) return "The workflow already is like that. Nothing changed."
     const made = edits.map(edit => describeEdits(draft, [edit]))
     yield* Ref.update(options.progress, ({ changes }) => ({ changes: [...changes, ...new Set(made)], refusals: [] }))
-    return "Changed and saved."
+    const missing = yield* options.missing(after)
+    return missing.length === 0 ? "Changed and saved." : `Changed and saved. The user must download ${missing.join(" and ")} in the list on the page before Generate works.`
   }).pipe(Effect.catchAll((error) => {
     const reason = typeof error === "string" ? error
       : error._tag === "WorkflowEditRefused" ? error.reasons.join(" ")
@@ -108,9 +110,9 @@ export const makeAssistantToolkit = (options: {
     change_settings: tool("change_settings", "Change the values of settings on the page, such as the prompt or size.",
       Schema.Struct({ changes: Schema.Array(Schema.Struct({ setting: Text("The setting's ID"), value: Schema.Union(Value, PixelSize, Schema.Null).annotations({ description: "A Size takes width and height. A Seed takes null for a random one." }) })) }),
       ({ changes }) => change(() => Either.right(changes.map(({ setting, value }) => ({ _tag: "SetSetting", setting, value }))))),
-    change_model: tool("change_model", "Use another model, or another size of the same model, for one of the workflow's model files.",
-      Schema.Struct({ file: Text("The model file's ID in the workflow"), model: Text("The ID of a model you can use"), size: Text("One of that model's sizes") }),
-      ({ file, model, size }) => change(() => Either.right([{ _tag: "SetModel", file, model, size }]))),
+    change_model: tool("change_model", "Use other models, or other sizes of the same models, for the workflow's model files. Change models that belong together in one call.",
+      Schema.Struct({ changes: Schema.Array(Schema.Struct({ file: Text("The model file's ID in the workflow"), model: Text("The ID of a model you can use"), size: Text("One of that model's sizes") })) }),
+      ({ changes }) => change(() => Either.right(changes.map(edit => ({ _tag: "SetModel", ...edit }))))),
     add_step: tool("add_step", "Add a tested step just before the image is saved.", Schema.Struct({ step: WorkflowStepId }), ({ step }) => change(() => Either.right([{ _tag: "AddStep", step }]))),
     remove_step: tool("remove_step", "Take out a step that add_step added.", Schema.Struct({ step: WorkflowStepId }), ({ step }) => change(() => Either.right([{ _tag: "RemoveStep", step }]))),
     edit_setting_list: tool("edit_setting_list", "Show inputs of nodes as settings on the page, or take settings off it. Their values stay the same.",

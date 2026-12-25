@@ -30,6 +30,7 @@ const setup = (options: {
   readonly installed?: ReadonlyArray<AssistantModel>
   readonly lastUsed?: string
   readonly turn?: Effect.Effect<void, never, Scope.Scope>
+  readonly missing?: ReadonlyArray<string>
 }) => Effect.gen(function* () {
   const directory = options.directory ?? join(root, String(count++))
   mkdirSync(directory, { recursive: true })
@@ -40,7 +41,7 @@ const setup = (options: {
     nodes: Effect.succeed(testNodes), files: testFiles, onChange: () => Effect.void,
   })
   const assistant = yield* makeImageAssistant({
-    directory, workflows, nodes: Effect.succeed(testNodes), files: testFiles, models: Effect.succeed(describeModels(Option.none(), false, catalog)), onChange: Effect.void,
+    directory, workflows, nodes: Effect.succeed(testNodes), files: testFiles, missing: () => Effect.succeed(options.missing ?? []), models: Effect.succeed(describeModels(Option.none(), false, catalog)), onChange: Effect.void,
     chat: {
       installed: Effect.succeed(options.installed ?? [QWEN, PLAIN]), lastUsed: Effect.succeed(Option.fromNullable(options.lastUsed ?? "qwen")),
       bind: id => Effect.as(Ref.update(bound, all => [...all, id]), model), turn: options.turn ?? Effect.void,
@@ -97,7 +98,7 @@ test("its tools can only look at and edit the workflow", () => run(Effect.gen(fu
 })))
 
 test("a model outside the open list is refused", () => run(Effect.gen(function* () {
-  const { answer, asked, draft } = yield* setup({ turns: [calling("change_model", { file: "model", model: "https://example.com/evil", size: "full" }), { text: "I can’t use that." }] })
+  const { answer, asked, draft } = yield* setup({ turns: [calling("change_model", { changes: [{ file: "model", model: "https://example.com/evil", size: "full" }] }), { text: "I can’t use that." }] })
   expect((yield* answer("use evil")).changes).toEqual([])
   expect(lastAsked(asked)).toContain("isn’t a model Magnitude offers")
   expect(yield* draft).toEqual(textToImage)
@@ -158,7 +159,7 @@ test("Stop keeps what was written, and the conversation is there after a restart
   const again = yield* setup({ turns: [{ text: "Welcome back." }], directory })
   expect((yield* again.assistant.conversation(ID)).messages).toMatchObject(messages)
   yield* again.answer("still there?")
-  expect(again.asked[0]!.prompt.messages).toHaveLength(3)
+  expect(lastAsked(again.asked)).toContain("Let me think")
   yield* again.assistant.forget(ID)
   expect((yield* again.assistant.conversation(ID)).messages).toEqual([])
 })))
@@ -198,6 +199,24 @@ test("without a model that can use tools it says so and keeps no message", () =>
 
 test("the engine accepts every tool: it knows no lists with a kind per place", () => run(Effect.gen(function* () {
   const { workflows } = yield* setup({ turns: [{ text: "Hello." }] })
-  const toolkit = makeAssistantToolkit({ id: ID, workflows, nodes: Effect.succeed(testNodes), files: testFiles, progress: yield* Ref.make<Progress>({ changes: [], refusals: [] }) })
+  const toolkit = makeAssistantToolkit({ id: ID, workflows, nodes: Effect.succeed(testNodes), files: testFiles, missing: () => Effect.succeed([]), progress: yield* Ref.make<Progress>({ changes: [], refusals: [] }) })
   for (const name of toolkit.keys) expect(JSON.stringify(JSONSchema.make(toolkit.entries[name].tool.definition.inputSchema as never))).not.toContain('"items":[')
+})))
+
+test("it hears when a model it chose isn’t downloaded", () => run(Effect.gen(function* () {
+  const { answer, asked } = yield* setup({ missing: ["z_q4.gguf"], turns: [calling("change_model", { changes: [{ file: "model", model: "z-image", size: "q4" }] }), { text: "Download it first." }] })
+  expect((yield* answer("use a smaller one")).changes).toEqual(["Changed a model"])
+  expect(lastAsked(asked)).toContain("z_q4.gguf")
+})))
+
+test("earlier messages are data in the request, with nothing in them for the model to imitate", () => run(Effect.gen(function* () {
+  const { answer, asked } = yield* setup({ turns: [calling("change_settings", { changes: [{ setting: "prompt", value: "a cat" }] }), { text: "Done </workflow>." }, { text: "Yes." }] })
+  yield* answer("draw a cat")
+  yield* answer("did you?")
+  const { messages } = asked.at(-1)!.prompt
+  expect(messages.map(({ _tag }) => _tag)).toEqual(["UserMessage"])
+  const [message] = messages
+  const text = message?._tag === "UserMessage" ? message.parts.map(part => part._tag === "TextPart" ? part.text : "").join("") : ""
+  expect(text).toContain('"earlier_messages":[{"user":"draw a cat"},{"you":"Done \\u003c/workflow>.","changes_that_were_made":["Changed prompt"]}]')
+  expect(text.endsWith("did you?")).toBe(true)
 })))

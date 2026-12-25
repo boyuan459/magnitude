@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import type { KnownFiles } from "./check"
+import type { KnownFiles, ModelPartners } from "./check"
 
 /** The loader the ComfyUI-GGUF add-on provides. */
 export const GGUF_LOADER = "UnetLoaderGGUF"
@@ -33,6 +33,8 @@ export interface CatalogModel {
   readonly description: string
   /** ComfyUI's name for the folder its files belong in. */
   readonly kind: string
+  /** For a model that makes pictures: what it can't do without. */
+  readonly partners?: ModelPartners
   /** Best quality first. */
   readonly sizes: readonly [ModelSize, ...ModelSize[]]
 }
@@ -50,6 +52,7 @@ export const catalog: ReadonlyArray<CatalogModel> = [
   {
     id: "z-image-turbo", name: "Z-Image-Turbo", tag: "Text to image", released: "2025-11", license: "Apache 2.0",
     maker: "Alibaba Tongyi", publisher: "Comfy-Org", description: "Fast image model that draws readable text", kind: "diffusion_models",
+    partners: { decoder: "flux-decoder", textEncoderType: "lumina2" },
     sizes: [
       { ...zImage, id: "full", label: "Full", quality: "Best", loader: "UNETLoader", path: "split_files/diffusion_models/z_image_turbo_bf16.safetensors", bytes: 12309866400, sha256: "2407613050b809ffdff18a4ac99af83ea6b95443ecebdf80e064a79c825574a6" },
       { ...zImageGguf, id: "q8", label: "Q8", quality: "Very close to full", path: "z-image-turbo-Q8_0.gguf", bytes: 7224707136, sha256: "f163d60b0eb427469510b8226243d196574a18139a2e40c017409cfbda95ecfe" },
@@ -79,6 +82,7 @@ export const catalog: ReadonlyArray<CatalogModel> = [
   {
     id: "flux2-klein-4b", name: "FLUX.2 klein 4B", tag: "Edits images", released: "2026-01", license: "Apache 2.0",
     maker: "Black Forest Labs", publisher: "Black Forest Labs", description: "Changes a picture as you describe", kind: "diffusion_models",
+    partners: { decoder: "flux2-decoder", textEncoderType: "flux2" },
     sizes: [
       { ...kleinGguf, id: "q8", label: "Q8", quality: "Very close to full", path: "flux-2-klein-4b-Q8_0.gguf", bytes: 4300644928, sha256: "24a812e8f9b640e21c784164ea48571d8017ca22873696f4badeeabb006d509c" },
       { ...klein, id: "fp8", label: "Fp8", quality: "Very close to full", loader: "UNETLoader", path: "flux-2-klein-4b-fp8.safetensors", bytes: 4070624520, sha256: "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6" },
@@ -112,5 +116,5 @@ export const findSize = (model: string, size: string, models: ReadonlyArray<Cata
 }
 
 export const filesOf = (models: ReadonlyArray<CatalogModel>): KnownFiles => (model, size) =>
-  Option.map(findSize(model, size, models), ({ size }) => ({ filename: fileNameOf(size), loader: size.loader }))
+  Option.map(findSize(model, size, models), ({ model, size }) => ({ filename: fileNameOf(size), loader: size.loader, partners: model.partners }))
 export const catalogFiles: KnownFiles = filesOf(catalog)

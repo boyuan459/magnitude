@@ -35,6 +35,7 @@ function Message({ message, undo }: { message: WorkflowMessage; undo: ReactNode 
   return <div>
     <Said text={message.text} />
     <Changes changes={message.changes}>{undo && <li className="pl-4.5">{undo}</li>}</Changes>
+    {message.end._tag === "Done" && message.changes.length === 0 && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Nothing was changed</p>}
     {message.end._tag !== "Done" && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{message.end._tag === "Stopped" ? "Stopped" : message.end.message}</p>}
   </div>
 }

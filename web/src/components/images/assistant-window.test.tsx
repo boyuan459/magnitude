@@ -79,4 +79,8 @@ describe("asking for a fix", () => {
     expect(assistantRefusalNotice("NoModel").title).toContain("chat model")
     expect(assistantRefusalNotice("AlreadyAnswering").title).toContain("still answering")
   })
+  it("says when an answer changed nothing, whatever the answer claims", () => {
+    expect(view({ messages: [answer("I changed the decoder.")] })).toContain("Nothing was changed")
+    expect(view({ messages: [answer("I changed the size.", ["Changed size"])] })).not.toContain("Nothing was changed")
+  })
 })

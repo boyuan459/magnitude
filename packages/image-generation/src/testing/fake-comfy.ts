@@ -108,7 +108,7 @@ export const startFakeComfy = (options: FakeComfyOptions = {}) => Effect.acquire
       fail: (promptId: string, exceptionType: string, message: string) => {
         history[promptId] = {
           outputs: {},
-          status: { status_str: "error", completed: false, messages: [["execution_error", { exception_type: exceptionType, exception_message: message }]] },
+          status: { status_str: "error", completed: false, messages: [["execution_error", { exception_type: exceptionType, exception_message: message, node_type: "KSampler" }]] },
         }
         running.splice(0, running.length, ...running.filter(id => id !== promptId))
         send("executing", { node: null, prompt_id: promptId })

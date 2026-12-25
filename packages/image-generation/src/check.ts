@@ -2,8 +2,16 @@ import { type ApiGraph, type GraphNode, GraphLink, type InputRef, type WorkflowD
 import { Array as Arr, Brand, Either, Option, Schema } from "effect"
 import type { NodeDescription, NodeDescriptions } from "./comfy-client"
 
+/** What a model that makes pictures was made to work with. */
+export interface ModelPartners {
+  /** The listed model that turns its results into pictures. */
+  readonly decoder: string
+  /** The `type` ComfyUI's text encoder loader must have. */
+  readonly textEncoderType: string
+}
+
 /** The file and loader node of a listed model's size; none when Magnitude doesn't list it. */
-export type KnownFiles = (model: string, size: string) => Option.Option<{ readonly filename: string; readonly loader: string }>
+export type KnownFiles = (model: string, size: string) => Option.Option<{ readonly filename: string; readonly loader: string; readonly partners?: ModelPartners | undefined }>
 
 /** A workflow `checkWorkflow` accepted. Only such a workflow can be stored or run. */
 export type ValidWorkflow = WorkflowDraft & Brand.Brand<"ValidWorkflow">
@@ -145,6 +153,25 @@ const findLoop = (graph: ApiGraph): Option.Option<string> => {
   return Option.none()
 }
 
+/** Listed models whose partners aren't in the workflow. ComfyUI only finds out halfway through a run. */
+const mismatches = (draft: WorkflowDraft, graph: ApiGraph, known: KnownFiles): ReadonlyArray<WorkflowProblem> => {
+  const loadedBy = (loader: string) => draft.files.filter(({ at }) => graph[at.node]?.class_type === loader)
+  const decoders = loadedBy("VAELoader"), encoders = loadedBy("CLIPLoader")
+  return draft.files.flatMap((file): ReadonlyArray<WorkflowProblem> => {
+    const partners = file._tag === "Listed" ? Option.getOrUndefined(known(file.model, file.size))?.partners : undefined
+    if (file._tag !== "Listed" || partners === undefined) return []
+    // Files Magnitude doesn't know may be right.
+    const wrong = decoders.flatMap(decoder => decoder._tag === "Listed" ? [decoder] : [])
+    const decoder = wrong.length === decoders.length && !wrong.some(({ model }) => model === partners.decoder) ? wrong[0] : undefined
+    const types = encoders.map(({ at }) => graph[at.node]?.inputs.type)
+    const encoder = types.includes(partners.textEncoderType) ? undefined : encoders[0]
+    return [
+      ...(decoder === undefined ? [] : [{ _tag: "Mismatch" as const, ...decoder.at, detail: `${file.model} only works with ${partners.decoder}, not with ${decoder.model}.` }]),
+      ...(encoder === undefined ? [] : [{ _tag: "Mismatch" as const, node: encoder.at.node, input: "type", detail: `${file.model} needs type on node ${encoder.at.node} to be ${partners.textEncoderType}.` }]),
+    ]
+  })
+}
+
 /** Everything that would stop ComfyUI from running the workflow, or the workflow as one that passed. */
 export const checkWorkflow = (draft: WorkflowDraft, nodes: NodeDescriptions, known: KnownFiles): Either.Either<ValidWorkflow, Arr.NonEmptyReadonlyArray<WorkflowProblem>> => {
   const problems: WorkflowProblem[] = []
@@ -162,6 +189,8 @@ export const checkWorkflow = (draft: WorkflowDraft, nodes: NodeDescriptions, kno
       settled.add(at(file.at))
     }
   }
+
+  problems.push(...mismatches(draft, graph, known))
 
   const owner = new Map<string, string>([...fileInputs].map(input => [input, "a model file"]))
   for (const setting of draft.settings) {

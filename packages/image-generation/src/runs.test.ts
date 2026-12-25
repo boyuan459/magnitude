@@ -116,7 +116,7 @@ test("running out of memory, a refusal and another failure are told apart", () =
   expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "OutOfMemory" } })
   yield* runs.start(ID, "Ask")
   fake.fail(yield* submitted(fake), "ValueError", "bad thing")
-  expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "Failed", message: "bad thing" } })
+  expect((yield* settled(runs)).state).toMatchObject({ failure: { _tag: "Failed", message: "KSampler: bad thing" } })
   const refusing = yield* startFakeComfy({ nodes: nodesWith(), rejection: { error: { message: "Nope" }, node_errors: { "3": { errors: [{ message: "Value too big", details: "steps" }] } } } })
   const other = yield* setup(refusing)
   yield* other.runs.start(ID, "Ask")

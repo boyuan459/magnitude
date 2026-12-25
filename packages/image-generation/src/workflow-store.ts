@@ -59,6 +59,7 @@ export const describeProblem = (problem: WorkflowProblem): string => {
     case "MissingInput": return `Node ${problem.node} needs a value for ${problem.input}.`
     case "BadValue": return `${problem.input} on node ${problem.node} must be ${problem.expected}.`
     case "BadConnection": return `${problem.input} on node ${problem.node} is connected wrongly. ${problem.detail}`
+    case "Mismatch": return problem.detail
     case "Loop": return `Node ${problem.node} depends on its own result.`
     case "NoImageOutput": return "The workflow doesn’t save a picture."
     case "BrokenSetting": return `The setting ${problem.setting} is broken. ${problem.detail}`

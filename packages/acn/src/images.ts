@@ -127,7 +127,9 @@ export const makeImageStudioLive = (dataDir: string) => Layer.scoped(ImageStudio
     turn: gate.chat,
   }
   const assistant = yield* makeImageAssistant({
-    directory, workflows, files: catalogFiles, models, chat, nodes: Effect.map(connection.nodes, Option.getOrElse(() => shippedNodes)),
+    directory, workflows, files: catalogFiles, models, chat,
+    missing: draft => Effect.map(files.state(draft), found => found.flatMap(({ filename, state }) => state._tag === "Ready" || state._tag === "Unknown" ? [] : [filename])),
+    nodes: Effect.map(connection.nodes, Option.getOrElse(() => shippedNodes)),
     onChange: announce(Images.getAssistantConversation, Images.getAssistantModels),
   })
   yield* announceChanges(offerings.catalogChanges, announce(Images.getAssistantModels)).pipe(Effect.forkScoped)
